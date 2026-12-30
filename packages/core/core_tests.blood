@@ -1,0 +1,131 @@
+namespace ichor.tests
+
+const GOOD: str = r#"{"productName":"Hello","identifier":"com.example.hello","version":"1.2.3","app":{"windows":[{"label":"main"},{"label":"settings-1"}],"capabilities":[{"identifier":"main","windows":["main"],"permissions":["allow-greet","allow-ghost","notes:default"]}]}}"#
+
+struct State { count: u64 = 0 }
+
+impl ichor.Commands for State {
+    fn run(mut s: State, command: str, payload: str) -> Result<str, ichor.Error> {
+        if ichor.plugin_command(command, "notes") is .Some(name) {
+            if name != "save" && name != "wipe" { return ichor.unknown(command) }
+            s.count += 10
+            return .Ok("null")
+        }
+        if command != "greet" && command != "secret" { return ichor.unknown(command) }
+        s.count += 1
+        let name = std.json.decode<str>(payload) ?? ""
+        if name.is_empty() { return .Err(ichor.Error.Failed { message: "who?" }) }
+        .Ok(std.json.encode("Hello, $name"))
+    }
+}
+
+fn app() -> ichor.App<State> fails { ichor.Error } {
+    let a = ichor.App.new(ichor.Config.parse(GOOD)?, State {}, "macos")
+    a.permission_set(ichor.PermissionSet { identifier: "notes:default", permissions: ["notes:allow-save"] })?
+    a
+}
+
+fn refusal(text: str) -> str { try { let _ = ichor.Config.parse(text)?; "" } catch { e => e.message() } }
+
+test "config reads names, defaults and versions" {
+    let c = ichor.Config.parse(GOOD)?
+    assert c.product_name == "Hello"
+    assert c.version_code() == 1002003
+    let .Some(w) = c.window("main") else { assert false; return }
+    assert w.width == 800.0
+    assert c.window("nope") is .None
+}
+
+test "config refuses what a bundle cannot use" {
+    assert refusal("{").starts_with("malformed JSON")
+    assert refusal(GOOD.replace("productName", "prodctName")).starts_with("malformed JSON")
+    assert refusal(GOOD.replace("\"Hello\"", "\"a/b\"")).starts_with("productName")
+    assert refusal(GOOD.replace("\"Hello\"", "\"..\"")).starts_with("productName")
+    assert refusal(GOOD.replace("com.example.hello", "hello")).starts_with("identifier")
+    assert refusal(GOOD.replace("com.example.hello", "com.1a")).starts_with("identifier")
+    assert refusal(GOOD.replace("com.example.hello", "com.a;b")).starts_with("identifier")
+    assert refusal(GOOD.replace("1.2.3", "1.2")).starts_with("version")
+    assert refusal(GOOD.replace("settings-1", "main")).contains("used twice")
+}
+
+test "a window runs the commands it was given and no others" {
+    let a = app()?
+    assert a.invoke("main", "greet", "\"Ada\"")? == "\"Hello, Ada\""
+    assert a.state.count == 1
+    assert (try a.invoke("main", "secret", "\"Ada\"")) == .Err(ichor.Error.Denied { window: "main", permission: "allow-secret" })
+    assert (try a.invoke("settings-1", "greet", "\"Ada\"")) == .Err(ichor.Error.Denied { window: "settings-1", permission: "allow-greet" })
+    assert (try a.invoke("ghost", "greet", "\"Ada\"")) == .Err(ichor.Error.UnknownWindow { label: "ghost" })
+    assert (try a.invoke("main", "nope", "")) == .Err(ichor.Error.Denied { window: "main", permission: "allow-nope" })
+    // A refused command must not have run.
+    assert a.state.count == 1
+    assert (try a.invoke("main", "ghost", "")) == .Err(ichor.Error.UnknownCommand { name: "ghost" })
+    assert (try a.invoke("main", "greet", "\"\"")) == .Err(ichor.Error.Failed { message: "who?" })
+}
+
+test "plugin commands go through permission sets" {
+    let a = app()?
+    assert a.invoke("main", "plugin:notes|save", "null")? == "null"
+    assert (try a.invoke("main", "plugin:notes|wipe", "null")) == .Err(ichor.Error.Denied { window: "main", permission: "notes:allow-wipe" })
+}
+
+test "a permission set has one meaning" {
+    let a = app()?
+    assert (try a.permission_set(ichor.PermissionSet { identifier: "notes:default", permissions: [] })).is_err()
+}
+
+test "plugin names do not run into each other" {
+    assert ichor.plugin_command("plugin:notes|save", "notes") == .Some("save")
+    assert ichor.plugin_command("plugin:notes|save", "note") is .None
+    assert ichor.plugin_command("save", "notes") is .None
+}
+
+test "deny beats allow, across capabilities and in any order" {
+    let yes = ichor.Capability { identifier: "a", windows: ["*"], permissions: ["allow-x"] }
+    let no = ichor.Capability { identifier: "b", windows: ["main"], permissions: ["deny-x"] }
+    assert !ichor.allowed([yes.clone(), no.clone()], [], "linux", "main", "x")
+    assert !ichor.allowed([no.clone(), yes.clone()], [], "linux", "main", "x")
+    assert ichor.allowed([yes, no], [], "linux", "other", "x")
+    assert !ichor.allowed([], [], "linux", "main", "x")
+}
+
+test "platforms limit a capability" {
+    let c = ichor.Capability { identifier: "a", windows: ["main"], permissions: ["allow-x"], platforms: ["ios"] }
+    assert ichor.allowed([c.clone()], [], "ios", "main", "x")
+    assert !ichor.allowed([c], [], "macos", "main", "x")
+}
+
+test "a set that holds itself ends" {
+    let sets = [ichor.PermissionSet { identifier: "loop", permissions: ["loop"] }]
+    let c = ichor.Capability { identifier: "a", windows: ["main"], permissions: ["loop"] }
+    assert !ichor.allowed([c], sets, "macos", "main", "x")
+}
+
+test "glob" {
+    assert ichor.glob("main", "main")
+    assert !ichor.glob("main", "main-2")
+    assert ichor.glob("main-*", "main-2")
+    assert ichor.glob("*", "")
+    assert ichor.glob("a*b*c", "a--b-b--c")
+    assert !ichor.glob("a*b", "a-c")
+    assert ichor.glob("*b", "*ab")
+    assert !ichor.glob("", "x")
+}
+
+test "events reach the windows that listen, once, in order" {
+    let a = app()?
+    a.listen("main", "tick")
+    a.listen("main", "tick")
+    a.emit("tick", "1")
+    a.emit("other", "2")
+    a.emit_to("main", "tick", "3")
+    a.emit_to("settings-1", "tick", "4")
+    let got = a.take_events("main")
+    assert got.len() == 2
+    assert got[0].payload == "1"
+    assert got[1].payload == "3"
+    assert a.take_events("main").is_empty()
+    assert a.take_events("settings-1").is_empty()
+    a.unlisten("main", "tick")
+    a.emit("tick", "5")
+    assert a.take_events("main").is_empty()
+}

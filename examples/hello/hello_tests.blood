@@ -1,0 +1,47 @@
+namespace hello.tests
+
+/// Draws the window without a screen and presses what is at `path`.
+fn press(mut m: hello.Model, path: [str]) {
+    let w = ui.Scene.open<hello.Msg>(64, 460.0, 560.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step(m, mut sh, ui.OutlineText {})
+    let id = ui.key("root")
+    for part in path { id = id.child(part) }
+    w.input(mut m, .Activate { id })
+}
+
+fn send(mut m: hello.Model, msg: hello.Msg) {
+    let w = ui.Scene.open<hello.Msg>(64, 460.0, 560.0)
+    ui.dispatch(mut w, mut m, msg)
+}
+
+test "greeting goes through a command" {
+    let m = hello.start("macos")?
+    send(mut m, .Greet)
+    assert m.refused
+    assert m.answer == "Write a name first."
+    send(mut m, .Name("Ada"))
+    send(mut m, .Greet)
+    assert !m.refused
+    assert m.answer == "Hello, Ada. Greeted from Blood."
+    assert m.app.state.greeted == 1
+}
+
+test "the vault stays shut" {
+    let m = hello.start("macos")?
+    press(mut m, ["greet", "actions", "vault"])
+    assert m.refused
+    assert m.answer == "window main does not have the permission allow-open-vault"
+}
+
+test "the plugin counts and the count comes back as an event" {
+    let m = hello.start("macos")?
+    send(mut m, .Add)
+    send(mut m, .Add)
+    assert m.count == "2"
+}
+
+test "the state of an app can live behind a phone's handle" {
+    let .Ok(h) = std.hot.try_box_new<hello.Model>(hello.start("ios")?) else { assert false; return }
+    assert std.hot.try_box_drop<hello.Model>(h)
+}

@@ -1,0 +1,7 @@
+/// `ichor`: configuration, capabilities, commands, plugins, events and app state.
+/// It touches no host service, so it behaves the same on every target and tests need no window.
+Package {
+    name: "ichor"
+    version: "0.1.0"
+    caps: []
+}

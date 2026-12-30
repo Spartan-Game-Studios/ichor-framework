@@ -1,0 +1,114 @@
+/// `ichor.json`: the counterpart of `tauri.conf.json`, with the same names where the meaning is
+/// the same. Keys Ichor does not know are refused, so that a misspelling is not silently ignored.
+namespace ichor
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct WindowConfig {
+    label: str = "main"
+    title: str = "Ichor app"
+    width: f64 = 800.0
+    height: f64 = 600.0
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct AppConfig {
+    windows: Vec<WindowConfig> = []
+    capabilities: Vec<Capability> = []
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct BuildConfig {
+    /// The Blood entry that has `main`, such as `hello.main`.
+    entry: str = ""
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct BundleConfig {
+    /// `public.app-category.*`, for macOS.
+    category: str = "public.app-category.developer-tools"
+    copyright: str = ""
+    /// A `.icns` file, relative to `ichor.json`.
+    icon: str = ""
+}
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct Config {
+    @std.Json(rename: "$$schema") schema: str = ""
+    product_name: str
+    version: str = "0.1.0"
+    /// Reverse domain name, such as `com.example.notes`.
+    identifier: str
+    app: AppConfig = AppConfig {}
+    build: BuildConfig = BuildConfig {}
+    bundle: BundleConfig = BundleConfig {}
+}
+
+/// Reads and checks the text of an `ichor.json`.
+pub fn Config.parse(text: str) -> Config fails { Error } {
+    let config = try { std.json.decode<Config>(text)? } catch {
+        e => { fail Error.Malformed { what: "ichor.json ($e)" } }
+    }
+    config.check()?
+    config
+}
+
+pub fn Config.check(c: Config) fails { Error } {
+    if c.product_name.trim().is_empty() { fail Error.Invalid { field: "productName", reason: "must not be empty" } }
+    // The name becomes a file name in every bundle.
+    for b in std.bytes.of_str(c.product_name) {
+        if b < 32 || b == 47 || b == 92 || b == 58 || b == 34 || b == 60 || b == 62 {
+            fail Error.Invalid { field: "productName", reason: "must not contain / \\ : \" < > or control characters" }
+        }
+    }
+    if c.product_name.starts_with(".") { fail Error.Invalid { field: "productName", reason: "must not start with a dot" } }
+    check_identifier(c.identifier)?
+    check_version(c.version)?
+    let seen = Set.new<str>()
+    for w in c.app.windows {
+        if w.label.is_empty() { fail Error.Invalid { field: "app.windows.label", reason: "must not be empty" } }
+        if !seen.insert(w.label.clone()) { fail Error.Invalid { field: "app.windows.label", reason: "${w.label} is used twice" } }
+        if !(w.width >= 1.0) || !(w.height >= 1.0) { fail Error.Invalid { field: "app.windows", reason: "${w.label} needs a width and height of at least 1" } }
+    }
+}
+
+priv fn is_alnum(b: u8) -> bool { (b >= 48 && b <= 57) || is_alpha(b) }
+priv fn is_alpha(b: u8) -> bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+/// The rules that Apple bundle identifiers and Android application ids have in common.
+priv fn check_identifier(id: str) fails { Error } {
+    let parts = id.split(".")
+    if parts.len() < 2 { fail Error.Invalid { field: "identifier", reason: "needs at least two parts, such as com.example" } }
+    for part in parts {
+        let bytes = std.bytes.of_str(part)
+        if bytes.is_empty() || !is_alpha(bytes[0]) { fail Error.Invalid { field: "identifier", reason: "each part must start with a letter" } }
+        for b in bytes {
+            if !is_alnum(b) { fail Error.Invalid { field: "identifier", reason: "can only have letters, digits and dots" } }
+        }
+    }
+}
+
+priv fn check_version(v: str) fails { Error } {
+    let parts = v.split(".")
+    if parts.len() != 3 { fail Error.Invalid { field: "version", reason: "must be three numbers, such as 1.0.0" } }
+    for part in parts {
+        let ok = try { let n = std.num.parse_u64(part)?; n <= 999 } catch { _ => false }
+        if !ok { fail Error.Invalid { field: "version", reason: "each part must be a number from 0 to 999" } }
+    }
+}
+
+/// One number that grows with the version, which Android asks for.
+pub fn Config.version_code(c: Config) -> u64 {
+    let code: u64 = 0
+    for part in c.version.split(".") { code = code * 1000 + (std.num.parse_u64(part) ?? 0) }
+    if code == 0 { 1 } else { code }
+}
+
+pub fn Config.window(c: Config, label: str) -> Option<WindowConfig> {
+    for w in c.app.windows { if w.label == label { return .Some(w.clone()) } }
+    .None
+}

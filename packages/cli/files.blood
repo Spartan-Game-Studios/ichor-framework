@@ -1,0 +1,181 @@
+/// The files `ichor` writes. Each is a function of the settings, so that tests can read them.
+namespace ichor.cli
+
+/// `text` as a Blood string literal.
+pub fn literal(text: str) -> str {
+    let s = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "\"$s\""
+}
+
+pub fn xml(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+}
+
+/// `hello` for the entry `hello.main`.
+pub fn app_namespace(c: ichor.Config) -> str fails { ichor.Error } {
+    let e = c.build.entry
+    if !e.ends_with(".main") || e.len() < 6 { fail ichor.Error.Invalid { field: "build.entry", reason: "must end with .main, such as hello.main" } }
+    e[0..e.len() - 5].clone()
+}
+
+pub fn config_blood(ns: str, json: str) -> str {
+    "// Made by `ichor sync` from ichor.json. Do not edit.\nnamespace $ns\n\npub const ICHOR_JSON: str = ${literal(json)}\n"
+}
+
+/// The exports a phone's host calls. `os` is `ios` or `android`.
+pub fn host_blood(ns: str, os: str) -> str {
+    "// Made by `ichor build`. Do not edit.
+namespace ${host_package(ns, os)}
+
+@export(\"blood_${os}_open\")
+pub fn open(snapshot: [u8]) -> u64 {
+    let _ = snapshot.len()
+    let app = try { $ns.start(\"$os\")? } catch { _ => { return 0 } }
+    match std.hot.try_box_new<ichor.$os.Live<$ns.Model, $ns.Msg>>(ichor.$os.Live.new<$ns.Model, $ns.Msg>(move app)) { .Ok(h) => h, .Err(_) => 0 }
+}
+
+@export(\"blood_${os}_close\")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle) }
+
+@export(\"blood_${os}_event\")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce_motion: bool, text: [u8]) -> u32 needs { ui.WindowHost } {
+    let .Some(app) = std.hot.try_box_take<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle) else { return 0 }
+    defer { std.hot.box_put<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle, move app) }
+    app.event(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now }, reduce_motion, text)
+}
+
+@export(\"blood_${os}_snapshot\")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = (handle, out.len())
+    0
+}
+"
+}
+
+pub fn host_package(ns: str, os: str) -> str { "${ns.replace(".", "_")}_$os" }
+
+/// The app's own line for a dependency, so that the host takes it from the same source.
+/// An app inside Ichor's workspace has none.
+pub fn dep_line(package: str, name: str) -> str {
+    let plain = "Dep { name: \"$name\" }"
+    let from = package.find("Dep { name: \"$name\"") catch { _ => { return plain } }
+    let depth: u64 = 0
+    let bytes = std.bytes.of_str(package)
+    for i in from..package.len() {
+        if bytes[i] == 123 { depth += 1 }
+        if bytes[i] == 125 {
+            depth -= 1
+            if depth == 0 { return package[from..i + 1].clone() }
+        }
+    }
+    plain
+}
+
+pub fn host_manifest(ns: str, os: str, package: str) -> str {
+    let link = if os == "android" {
+        "
+        common: Link {
+            c_sources: [\"android/host/native_activity.c\", \"android/host/vulkan_android.c\", \"android/host/vulkan_text_android.c\", \"android/host/text_android.c\", \"android/host/text_atlas_android.c\", \"android/host/bootstrap_android.c\"]
+            include_dirs: [\"android\"]
+            c_flags: [\"-std=c23\"]
+            libs: [\"android\", \"log\", \"m\", \"dl\"]
+        }"
+    } else { "" }
+    let host_dep = if os == "android" { "\n        Dep { name: \"ui.android\", source: .Blood, allow_ffi: true }" } else { "" }
+    "// Made by `ichor build`. Do not edit.
+Package {
+    name: \"${host_package(ns, os)}\"
+    deps: [
+        Dep { name: \"$ns\" }
+        ${dep_line(package, "ichor.$os")}
+        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }$host_dep
+    ]
+    ffi: Ffi {
+        symbols: [\"blood_${os}_open\", \"blood_${os}_close\", \"blood_${os}_event\", \"blood_${os}_snapshot\"]$link
+    }
+}
+"
+}
+
+pub fn info_plist(c: ichor.Config, ios: bool, simulator: bool) -> str {
+    let name = xml(c.product_name)
+    let more = if ios {
+        "	<key>LSRequiresIPhoneOS</key><true/>
+	<key>MinimumOSVersion</key><string>17.4</string>
+	<key>CFBundleSupportedPlatforms</key><array><string>${if simulator { "iPhoneSimulator" } else { "iPhoneOS" }}</string></array>
+	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+	<key>UILaunchScreen</key><dict/>
+	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+"
+    } else {
+        let icon = if c.bundle.icon.is_empty() { "" } else { "	<key>CFBundleIconFile</key><string>icon.icns</string>\n" }
+        "	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSApplicationCategoryType</key><string>${xml(c.bundle.category)}</string>
+	<key>NSHumanReadableCopyright</key><string>${xml(c.bundle.copyright)}</string>
+	<key>NSHighResolutionCapable</key><true/>
+$icon"
+    }
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+	<key>CFBundleName</key><string>$name</string>
+	<key>CFBundleDisplayName</key><string>$name</string>
+	<key>CFBundleExecutable</key><string>app</string>
+	<key>CFBundleIdentifier</key><string>${xml(c.identifier)}</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>${c.version}</string>
+	<key>CFBundleVersion</key><string>${c.version}</string>
+$more</dict>
+</plist>
+"
+}
+
+pub fn android_manifest(c: ichor.Config) -> str {
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"${c.identifier}\" android:versionCode=\"${c.version_code()}\" android:versionName=\"${c.version}\">
+    <uses-sdk android:minSdkVersion=\"28\" android:targetSdkVersion=\"34\" />
+    <application android:label=\"${xml(c.product_name)}\" android:hasCode=\"false\" android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">
+        <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|screenLayout|keyboardHidden|uiMode|density\" android:windowSoftInputMode=\"adjustResize\">
+            <meta-data android:name=\"android.app.lib_name\" android:value=\"app\" />
+            <intent-filter>
+                <action android:name=\"android.intent.action.MAIN\" />
+                <category android:name=\"android.intent.category.LAUNCHER\" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+"
+}
+
+pub fn desktop_entry(c: ichor.Config) -> str {
+    "[Desktop Entry]\nType=Application\nName=${c.product_name}\nExec=app\nIcon=${c.identifier}\nCategories=Utility;\nTerminal=false\n"
+}
+
+pub const IOS_MAIN: str = r#"// Made by `ichor build`. Do not edit.
+#import <UIKit/UIKit.h>
+#import "BloodViewController.h"
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic) UIWindow *window;
+@end
+
+@implementation AppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    (void)application; (void)options;
+    NSURL *dir = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    BloodViewController *root = [[BloodViewController alloc] initWithSnapshotURL:[dir URLByAppendingPathComponent:@"state"]];
+    root.view.backgroundColor = [UIColor colorWithRed:16/255.0 green:10/255.0 blue:9/255.0 alpha:1];
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.window.rootViewController = root;
+    [self.window makeKeyAndVisible];
+    return YES;
+}
+@end
+
+int main(int argc, char **argv) {
+    @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(AppDelegate.class)); }
+}
+"#

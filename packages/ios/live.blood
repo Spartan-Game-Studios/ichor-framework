@@ -1,0 +1,48 @@
+namespace ichor.ios
+
+/// The most text a field takes, which UIKit also enforces.
+priv const FIELD_BYTES: u32 = 4096
+
+/// One open app: what the exports keep behind their handle.
+pub struct Live<A, Msg> {
+    app: A
+    surface: ui.ios.Surface<Msg>
+}
+
+pub fn Live.new<A, Msg>(move app: A) -> Live<A, Msg> {
+    Live<A, Msg> { app: move app, surface: ui.ios.Surface.new<Msg>(256, .Dark) }
+}
+
+/// Takes one event of the host and answers with its request bits.
+pub fn Live.event<A: ui.App<Msg>, Msg: std.Clone>(
+    mut l: Live<A, Msg>, handle: u64, ev: ui.engine.HostEvent, reduce_motion: bool, text: [u8],
+) -> u32 needs { ui.WindowHost } {
+    l.surface.window.prefer(if reduce_motion { .Reduced } else { .Full })
+    l.input(ev, text)
+    l.surface.frame(l.app, handle)
+    l.surface.requests(if l.editing() { FIELD_BYTES } else { 0 }, false)
+}
+
+/// The part of `event` that needs no host.
+pub fn Live.input<A: ui.App<Msg>, Msg: std.Clone>(mut l: Live<A, Msg>, ev: ui.engine.HostEvent, text: [u8]) {
+    if ev.kind != ui.engine.EV_COMMIT && ev.kind != ui.engine.EV_PREEDIT {
+        ui.ios.route(mut l.surface.window, mut l.app, ev)
+        return
+    }
+    if !l.editing() { return }
+    // UIKit sends all that the field holds and not only what was typed, so it replaces everything.
+    // What is still being composed goes in like the rest: the app sees it as it is written.
+    let all = ui.engine.HostEvent { kind: ui.ios.EV_SELECT, mods: 0, a: 0, b: std.i32.MAX, t_ns: ev.t_ns }
+    ui.ios.route(mut l.surface.window, mut l.app, all)
+    let value = std.text.from_utf8_slice(text) ?? ""
+    if value.is_empty() {
+        l.surface.window.input(mut l.app, .Key { key: ui.KeyIn.Backspace })
+    } else {
+        l.surface.window.input(mut l.app, .Commit { text: value })
+    }
+}
+
+/// True while a text field has the focus.
+pub fn Live.editing<A, Msg>(l: Live<A, Msg>) -> bool {
+    ui.engine.current_field(l.surface.window, l.surface.window.focused()) is .Some(_)
+}

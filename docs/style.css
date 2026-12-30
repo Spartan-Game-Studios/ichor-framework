@@ -1,0 +1,32 @@
+/* The colors of packages/ui/palette.blood: gold for marks and links, blood for the main button. */
+:root {
+  --bd-ground: light-dark(#f8f0e0, #0b0706);
+  --bd-panel: light-dark(#fffcf5, #100a09);
+  --bd-raised: light-dark(#f8f0e0, #1c1210);
+  --bd-active: light-dark(#f3dfa8, #3a2a14);
+  --bd-line: light-dark(#e6d6b4, #33241a);
+  --bd-line-strong: light-dark(#d9c49a, #4a3524);
+  --bd-ink: light-dark(#24130f, #f5ece0);
+  --bd-muted: light-dark(#5f4a3c, #bfae9c);
+  --bd-faint: light-dark(#6f5a49, #a08e7b);
+  --bd-accent-ink: #ffffff;
+  --bd-accent-soft: light-dark(#f6e7bf, #2b2010);
+}
+::selection { background: #e0ab2f; color: #1c0a08; }
+
+.ic-hero { padding: 3rem 0 2rem; }
+.ic-hero .ic-title { color: var(--bd-ink); font-weight: 700; letter-spacing: -0.02em; font-size: clamp(2.2rem, 6vw, 3.8rem); line-height: 1.05; margin: 0 0 1rem; max-width: 16ch; text-wrap: balance; }
+.ic-hero .ic-title em { font-style: normal; color: var(--bd-accent); }
+.ic-hero p:not(.ic-title) { font-size: 1.15rem; color: var(--bd-muted); max-width: 56ch; }
+.ic-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+.ic-actions a { padding: 0.65rem 1.2rem; border-radius: 0.5rem; font-weight: 600; text-decoration: none; }
+.ic-actions .ic-gold { background: #e0ab2f; color: #1c0a08; }
+.ic-actions .ic-gold:hover { background: #f7d774; }
+.ic-actions .ic-line { border: 1px solid var(--bd-line-strong); color: var(--bd-ink); }
+.ic-shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem; align-items: start; margin: 1.5rem 0; }
+.ic-shots figure { margin: 0; }
+.ic-shots img { width: 100%; height: 22rem; object-fit: cover; object-position: top; border: 1px solid var(--bd-line-strong); border-radius: 0.75rem; background: #100a09; margin: 0; }
+.ic-shots figcaption { margin-top: 0.5rem; font-size: 0.9rem; color: var(--bd-muted); }
+
+/* The hero says what the title and the description say. They stay for screen readers. */
+.bd-article:has(.ic-hero) > header, main:has(.ic-hero) header:has(> #ichor) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

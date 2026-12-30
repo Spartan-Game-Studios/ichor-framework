@@ -1,0 +1,5 @@
+/// Ichor: a port of Tauri's application layer to Blood, with native UI instead of a webview.
+Workspace {
+    members: ["packages/*", "examples/**"]
+    toolchain: "0.0.28"
+}

@@ -1,0 +1,137 @@
+# Tests on macOS, Linux and Windows, and builds and starts the example wherever a runner can.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD: 0.0.28
+
+jobs:
+  apple:
+    runs-on: macos-26
+    env:
+      SHA256: 67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Blood
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-macos-arm64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/blood" && tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+      - run: blood check .
+      - run: blood test
+      - run: blood build ichor.cli.main -o target/ichor-cli
+      - name: The settings are in step
+        working-directory: examples/hello
+        run: ../../target/ichor-cli sync && git diff --exit-code
+      - name: macOS
+        working-directory: examples/hello
+        run: |
+          ../../target/ichor-cli build macos
+          "target/ichor/macos/Ichor Hello.app/Contents/MacOS/app" & pid=$!
+          sleep 5; kill $pid
+      - name: iOS Simulator
+        working-directory: examples/hello
+        run: |
+          ../../target/ichor-cli build ios-sim
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "target/ichor/ios-sim/Ichor Hello.app"
+          xcrun simctl launch "$id" com.ichorframework.hello
+          sleep 5
+          xcrun simctl io "$id" screenshot ios.png
+          # Fails when the app is no longer running.
+          xcrun simctl terminate "$id" com.ichorframework.hello
+      - name: Android
+        working-directory: examples/hello
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
+          ../../target/ichor-cli build android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phones
+          path: |
+            examples/hello/ios.png
+            examples/hello/target/ichor/android/*.apk
+
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+      WGPU: 29.0.1.1
+      WGPU_SHA256: 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get what Blood's ui package needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends clang-19 lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
+            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev mesa-vulkan-drivers xvfb imagemagick fonts-dejavu-core
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+          curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
+          echo "$WGPU_SHA256  $RUNNER_TEMP/wgpu.zip" | sha256sum -c
+          sudo unzip -q "$RUNNER_TEMP/wgpu.zip" -d /usr/local && sudo ldconfig
+      - name: Get Blood
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood" && tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+      - run: blood check .
+      - run: blood test
+      - run: blood build ichor.cli.main -o target/ichor-cli
+      - name: Build and start the example
+        working-directory: examples/hello
+        run: |
+          ../../target/ichor-cli build linux
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1024x768x24 & sleep 2
+          target/ichor/linux/com.ichorframework.hello/bin/app & pid=$!
+          sleep 8
+          import -window root linux.png
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: examples/hello/linux.png
+
+  windows:
+    runs-on: windows-2025
+    env:
+      SHA256: 096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Blood
+        run: |
+          curl.exe -fsSLo "$env:RUNNER_TEMP\blood.zip" "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD/blood-$env:BLOOD-windows-x86_64.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP\blood.zip" -Algorithm SHA256).Hash -ne $env:SHA256) { throw "blood.zip is not the expected file" }
+          Expand-Archive "$env:RUNNER_TEMP\blood.zip" "$env:RUNNER_TEMP\blood"
+          (Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+      - run: blood check .
+      - run: blood test
+      - run: blood build ichor.cli.main -o target/ichor-cli.exe
+      - name: Build and start the example
+        working-directory: examples/hello
+        run: |
+          ..\..\target\ichor-cli.exe build windows
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $app = Start-Process "target\ichor\windows\Ichor Hello.exe" -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
+          Stop-Process $app

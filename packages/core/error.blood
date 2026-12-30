@@ -1,0 +1,28 @@
+namespace ichor
+
+/// Everything `App.invoke` and `Config.parse` can fail with.
+@derive(Eq, Show)
+pub enum Error {
+    /// `ichor.json` or a payload is not the JSON that was expected.
+    Malformed { what: str }
+    /// A setting has a value Ichor cannot use.
+    Invalid { field: str, reason: str }
+    UnknownWindow { label: str }
+    UnknownCommand { name: str }
+    /// No capability gives this window the permission.
+    Denied { window: str, permission: str }
+    /// The command ran and said no.
+    Failed { message: str }
+}
+
+/// One line for a person.
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Malformed { what } => "malformed JSON in $what"
+        .Invalid { field, reason } => "$field: $reason"
+        .UnknownWindow { label } => "there is no window called $label"
+        .UnknownCommand { name } => "there is no command called $name"
+        .Denied { window, permission } => "window $window does not have the permission $permission"
+        .Failed { message } => message.clone()
+    }
+}

@@ -1,0 +1,126 @@
+/// The app: its settings, its state, its commands and its events.
+namespace ichor
+
+/// What an app can do. The state implements it, with a `match` on the command's name.
+///
+/// This is a trait and not a table of functions because a phone keeps the app behind a handle
+/// between calls, and Blood does not let a stored value hold a function.
+pub trait Commands {
+    /// Answers a JSON payload with JSON. A name it does not know is `ichor.unknown(command)`.
+    fn run(mut s: Self, command: str, payload: str) -> Result<str, Error>
+}
+
+pub fn unknown(command: str) -> Result<str, Error> { .Err(Error.UnknownCommand { name: command.clone() }) }
+
+/// `save` for `plugin:notes|save` when `plugin` is `notes`. Lets `Commands.run` pass a command on
+/// to the plugin that has it.
+pub fn plugin_command(command: str, plugin: str) -> Option<str> {
+    let prefix = "plugin:$plugin|"
+    if !command.starts_with(prefix) { return .None }
+    .Some(command[prefix.len()..command.len()].clone())
+}
+
+@derive(Eq, Show)
+pub struct Event {
+    name: str
+    /// JSON.
+    payload: str
+}
+
+priv struct Listener {
+    window: str
+    event: str
+}
+
+priv struct Pending {
+    window: str
+    event: Event
+}
+
+pub struct App<S> {
+    config: Config
+    state: S
+    platform: str
+    priv sets: Vec<PermissionSet>
+    priv listeners: Vec<Listener>
+    priv pending: Vec<Pending>
+}
+
+/// `macos`, `linux` or `windows`, for `App.new`. A phone's host passes `ios` or `android` itself.
+pub fn desktop_platform() -> str {
+    match std.os.target() {
+        .MacOs => "macos"
+        .Windows => "windows"
+        _ => "linux"
+    }
+}
+
+pub fn App.new<S>(move config: Config, move state: S, platform: str) -> App<S> {
+    App<S> {
+        config: move config, state: move state, platform: platform.clone()
+        sets: [], listeners: [], pending: []
+    }
+}
+
+/// Gives a name to several permissions, which plugins do for `<plugin>:default`.
+pub fn App.permission_set<S>(mut a: App<S>, move set: PermissionSet) fails { Error } {
+    for s in a.sets {
+        if s.identifier == set.identifier { fail Error.Invalid { field: "permission set", reason: "${set.identifier} is there already" } }
+    }
+    a.sets.push(move set)
+}
+
+/// Runs a command for a window, if the window has the permission. A window that has not gets
+/// `Denied` also for a command that does not exist, so it cannot find out which ones do.
+pub fn App.invoke<S: Commands>(mut a: App<S>, window: str, command: str, payload: str) -> str fails { Error } {
+    if a.config.window(window) is .None { fail Error.UnknownWindow { label: window.clone() } }
+    if !allowed(a.config.app.capabilities, a.sets, a.platform, window, command) {
+        fail Error.Denied { window: window.clone(), permission: permissions_for(command).0 }
+    }
+    Commands.run(mut a.state, command, payload)?
+}
+
+/// From now on `window` gets events called `event`. Asking twice changes nothing.
+pub fn App.listen<S>(mut a: App<S>, window: str, event: str) {
+    for l in a.listeners { if l.window == window && l.event == event { return } }
+    a.listeners.push(Listener { window: window.clone(), event: event.clone() })
+}
+
+pub fn App.unlisten<S>(mut a: App<S>, window: str, event: str) {
+    let keep: Vec<Listener> = []
+    for l in move std.mem.take(mut a.listeners) {
+        if !(l.window == window && l.event == event) { keep.push(move l) }
+    }
+    a.listeners = keep
+}
+
+/// Queues an event for every window that listens.
+pub fn App.emit<S>(mut a: App<S>, event: str, payload: str) {
+    for i in 0..a.listeners.len() {
+        if a.listeners[i].event == event {
+            let window = a.listeners[i].window.clone()
+            a.pending.push(Pending { window, event: Event { name: event.clone(), payload: payload.clone() } })
+        }
+    }
+}
+
+/// Queues an event for one window, if it listens.
+pub fn App.emit_to<S>(mut a: App<S>, window: str, event: str, payload: str) {
+    for l in a.listeners {
+        if l.window == window && l.event == event {
+            a.pending.push(Pending { window: window.clone(), event: Event { name: event.clone(), payload: payload.clone() } })
+            return
+        }
+    }
+}
+
+/// Takes the events that wait for `window`, oldest first.
+pub fn App.take_events<S>(mut a: App<S>, window: str) -> Vec<Event> {
+    let mine: Vec<Event> = []
+    let rest: Vec<Pending> = []
+    for p in move std.mem.take(mut a.pending) {
+        if p.window == window { mine.push(p.event.clone()) } else { rest.push(move p) }
+    }
+    a.pending = rest
+    mine
+}

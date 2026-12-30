@@ -1,0 +1,72 @@
+/// Ichor's colors. Ichor is the golden blood of the gods, so gold sits on blood.
+///
+/// SerumUI writes white on `accent`, which gold cannot carry. So blood is the accent, and gold is
+/// for what is chosen, what links and what matters most (`gold_button`). `palette_tests.blood`
+/// measures every pair of text and ground.
+namespace ichor.ui
+
+pub const GOLD_300: u32 = 0xf7d774
+pub const GOLD_500: u32 = 0xe0ab2f
+pub const GOLD_800: u32 = 0x7a5600
+pub const BLOOD_500: u32 = 0xc9303c
+pub const BLOOD_600: u32 = 0xa81c2b
+pub const BLOOD_900: u32 = 0x3a0d13
+/// Ink on gold.
+pub const CLOT: u32 = 0x1c0a08
+
+priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+pub fn palette(theme: ui.tokens.Theme) -> serumui.Palette {
+    match theme {
+        .Dark => dark()
+        .Light => light()
+    }
+}
+
+priv fn dark() -> serumui.Palette {
+    let surface = rgb(0x1c1210)
+    let accent = rgb(BLOOD_500)
+    serumui.Palette {
+        bg: rgb(0x100a09), sunken: rgb(0x0b0706), surface, raised: rgb(0x261916), overlay: rgb(0x261916)
+        selected: rgb(0x3a2a14), border: rgb(0x4a3524), subtle: ui.Color.from_rgb(0x4a3524, 0.45)
+        text: rgb(0xf5ece0), muted: rgb(0xbfae9c), faint: rgb(0x958472)
+        accent, accent_soft: ui.Color.over_srgb(surface, accent, 0.18), link: rgb(GOLD_300)
+        ok: rgb(0x8fce8a), warn: rgb(GOLD_500), danger: rgb(0xff9a93), border_w: 1.0
+    }
+}
+
+priv fn light() -> serumui.Palette {
+    let surface = rgb(0xf8f0e0)
+    let accent = rgb(BLOOD_600)
+    serumui.Palette {
+        bg: rgb(0xfffcf5), sunken: rgb(0xfaf4e8), surface, raised: rgb(0xf2e6cf), overlay: rgb(0xf2e6cf)
+        selected: rgb(0xf3dfa8), border: rgb(0xd9c49a), subtle: ui.Color.from_rgb(0xd9c49a, 0.45)
+        text: rgb(0x24130f), muted: rgb(0x5f4a3c), faint: rgb(0x75604f)
+        accent, accent_soft: ui.Color.over_srgb(surface, accent, 0.12), link: rgb(GOLD_800)
+        ok: rgb(0x2b6432), warn: rgb(GOLD_800), danger: rgb(0x9b1c28), border_w: 1.0
+    }
+}
+
+/// The one most important action on a page: dark ink on gold.
+pub fn gold_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let gold = rgb(GOLD_500)
+    let ink = rgb(CLOT)
+    let style = v.style(ui.Style {
+        bg: .Some(gold)
+        hover_bg: .Some(rgb(GOLD_300))
+        pressed_bg: .Some(ui.Color.over_srgb(gold, ink, 0.14))
+        color: .Some(ink)
+        font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
+        radius: 6.0
+        pad: ui.Insets.xy(14.0, 7.0)
+        animate: true
+    })
+    v.button_styled(key, label, style, move msg)
+}
+
+/// Room around a window's content. On top it leaves space for what the system draws there: the
+/// three window buttons on macOS. On iOS and Android the host does it.
+pub fn window_pad(platform: str, pad: f32) -> ui.Insets {
+    let top: f32 = if platform == "macos" { 28.0 } else { 0.0 }
+    ui.Insets { left: pad, right: pad, bottom: pad, top: pad + top }
+}

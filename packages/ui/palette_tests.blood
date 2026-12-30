@@ -1,0 +1,31 @@
+namespace ichor.ui.tests
+
+/// WCAG relative luminance. `ui.Color` is linear already.
+fn lum(c: ui.Color) -> f64 { 0.2126 * c.r.to_f64() + 0.7152 * c.g.to_f64() + 0.0722 * c.b.to_f64() }
+
+fn contrast(a: ui.Color, b: ui.Color) -> f64 {
+    let x = lum(a)
+    let y = lum(b)
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+test "text can be read on every ground, in both themes" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        let p = ichor.ui.palette(theme)
+        for ground in [p.bg, p.sunken, p.surface, p.raised, p.selected] {
+            for ink in [p.text, p.muted] { assert contrast(ink, ground) >= 4.5 }
+        }
+        for ground in [p.bg, p.surface] {
+            for ink in [p.faint, p.link, p.ok, p.warn, p.danger] { assert contrast(ink, ground) >= 4.5 }
+        }
+    }
+}
+
+test "buttons can be read" {
+    let white = ui.Color.from_rgb(0xffffff, 1.0)
+    let ink = ui.Color.from_rgb(ichor.ui.CLOT, 1.0)
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        assert contrast(white, ichor.ui.palette(theme).accent) >= 4.5
+    }
+    for gold in [ichor.ui.GOLD_300, ichor.ui.GOLD_500] { assert contrast(ink, ui.Color.from_rgb(gold, 1.0)) >= 7.0 }
+}

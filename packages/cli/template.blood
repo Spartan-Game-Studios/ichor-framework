@@ -1,0 +1,129 @@
+/// What `ichor new` writes.
+namespace ichor.cli
+
+const SOURCE: str = "https://github.com/atticusofsparta/ichor-framework"
+
+pub fn is_one_of(word: str, words: [str]) -> bool {
+    for w in words { if w == word { return true } }
+    false
+}
+
+/// A name that works as a namespace, a folder and a part of an identifier.
+pub fn good_name(name: str) -> bool {
+    let bytes = std.bytes.of_str(name)
+    if bytes.is_empty() || bytes.len() > 64 || !(bytes[0] >= 97 && bytes[0] <= 122) { return false }
+    for b in bytes { if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95) { return false } }
+    !is_one_of(name, ["ichor", "ui", "std", "serumui", "test", "app"])
+}
+
+pub fn new_config(name: str) -> str {
+    "{
+  \"productName\": \"$name\",
+  \"version\": \"0.1.0\",
+  \"identifier\": \"com.example.${name.replace("_", "")}\",
+  \"build\": { \"entry\": \"$name.main\" },
+  \"app\": {
+    \"windows\": [{ \"label\": \"main\", \"title\": \"$name\", \"width\": 480, \"height\": 360 }],
+    \"capabilities\": [
+      { \"identifier\": \"main\", \"windows\": [\"main\"], \"permissions\": [\"allow-greet\"] }
+    ]
+  }
+}
+"
+}
+
+pub fn new_package(name: str, source: str) -> str {
+    let deps = ""
+    for d in [("ichor", "core", ""), ("ichor.ui", "ui", ""), ("ichor.ios", "ios", ", allow_ffi: true"), ("ichor.android", "android", ", allow_ffi: true")] {
+        deps.push("        Dep { name: \"${d.0}\", source: .Git { url: \"$source\", tag: \"v$VERSION\", path: \"packages/${d.1}\" }${d.2} }\n")
+    }
+    "Package {
+    name: \"$name\"
+    entry: \"$name.main\"
+    deps: [
+$deps        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
+        Dep { name: \"ui.tokens\", source: .Blood }
+        Dep { name: \"ui.android\", source: .Blood, allow_ffi: true }
+    ]
+}
+"
+}
+
+const NEW_WORKSPACE: str = r#"Workspace {
+    members: [".", "gen/*"]
+    toolchain: "0.0.28"
+}
+"#
+
+const NEW_MAIN: str = r#"namespace NAME
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let m = try { start(ichor.desktop_platform())? } catch { e => {
+        std.sys.Stdio.eprintln("NAME: ${e.message()}")
+        return 1
+    } }
+    let w = m.app.config.window("main") ?? ichor.WindowConfig {}
+    provide { ui.WindowHost } {
+        ui.run(w.title, w.width.to_f32(), w.height.to_f32(), move m,
+            { m, mut v => ui.App.draw(m, mut v) },
+            { mut m, move msg, move cmds => { ui.App.on(mut m, msg, mut cmds); move cmds } })
+    }
+}
+"#
+
+const NEW_WINDOW: str = r#"namespace NAME
+
+/// What the app knows. The window reaches it through commands.
+pub struct State { greeted: u64 = 0 }
+
+impl ichor.Commands for State {
+    fn run(mut s: State, command: str, _payload: str) -> Result<str, ichor.Error> {
+        match command {
+            "greet" => { s.greeted += 1; .Ok(std.json.encode("Hello from Blood, ${s.greeted} times.")) }
+            _ => ichor.unknown(command)
+        }
+    }
+}
+
+@derive(Eq) pub enum Msg { Greet }
+
+pub struct Model {
+    app: ichor.App<State>
+    answer: str = ""
+}
+
+/// Every platform starts the app here.
+pub fn start(platform: str) -> Model fails { ichor.Error } {
+    Model { app: ichor.App.new(ichor.Config.parse(ICHOR_JSON)?, State {}, platform) }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(m: Model, mut v: ui.View<Msg>) {
+        let p = ichor.ui.palette(.Dark)
+        let root = v.style(ui.Style { bg: .Some(p.bg), pad: ichor.ui.window_pad(m.app.platform, 20.0) })
+        let title = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD), color: .Some(p.link) })
+        let text = v.style(ui.Style { color: .Some(p.text) })
+        v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+            v.text("title", m.app.config.product_name, title)
+            ichor.ui.gold_button(mut v, "greet", "Greet", .Greet)
+            v.text("answer", m.answer, text)
+        }
+    }
+
+    fn on(mut m: Model, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Greet => m.answer = try { std.json.decode<str>(m.app.invoke("main", "greet", "null")?) ?? "" } catch { e => e.message() }
+        }
+    }
+}
+"#
+
+const NEW_TESTS: str = r#"namespace NAME.tests
+
+test "the window may greet" {
+    let m = NAME.start("macos")?
+    let w = ui.Scene.open<NAME.Msg>(64, 480.0, 360.0)
+    ui.dispatch(mut w, mut m, .Greet)
+    assert m.answer == "Hello from Blood, 1 times."
+}
+"#

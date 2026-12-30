@@ -1,0 +1,37 @@
+---
+title: Command line
+description: The commands of ichor.
+---
+
+Run it in the folder that has `ichor.json`.
+
+| Command | What it does |
+|---|---|
+| `ichor new <dir>` | Makes an app |
+| `ichor info` | Shows the app's settings and the tools on this computer |
+| `ichor sync` | Writes `config.gen.blood` from `ichor.json` |
+| `ichor dev` | Runs the app from source |
+| `ichor build [target]` | Bundles the app into `target/ichor/<target>` |
+
+`--release` builds with optimizations.
+
+## Targets
+
+| Target | On | Needs |
+|---|---|---|
+| `macos` | macOS | Xcode's command line tools |
+| `linux` | Linux | |
+| `windows` | Windows | |
+| `ios-sim`, `ios` | macOS | Xcode |
+| `android` | Built on macOS so far | Android SDK and NDK, `zip` |
+
+Without a target, `build` takes the system it runs on.
+
+## Environment
+
+| Variable | What it is for |
+|---|---|
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Where the Android SDK is |
+| `ANDROID_NDK_HOME` | An NDK other than the newest one in the SDK |
+| `JAVA_HOME` | Java 17 for signing. On macOS, Android Studio's own is found |
+| `ICHOR_SOURCE` | A Git address for `ichor new` to take Ichor from, for work on Ichor itself |

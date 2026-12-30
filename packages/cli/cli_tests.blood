@@ -1,0 +1,46 @@
+namespace ichor.cli.tests
+
+fn config(name: str) -> ichor.Config fails { ichor.Error } {
+    ichor.Config.parse(ichor.cli.new_config("notes").replace("\"productName\": \"notes\"", "\"productName\": ${std.json.encode(name)}"))?
+}
+
+test "a new app's settings are good" {
+    let c = config("notes")?
+    assert ichor.cli.app_namespace(c)? == "notes"
+    assert c.identifier == "com.example.notes"
+}
+
+test "names that would break an app are refused" {
+    for good in ["notes", "my_app2"] { assert ichor.cli.good_name(good) }
+    for bad in ["", "2do", "My", "a-b", "a.b", "..", "ui", "ichor"] { assert !ichor.cli.good_name(bad) }
+}
+
+test "ichor.json comes through a Blood literal unharmed" {
+    assert ichor.cli.literal("a\"b\\c$$d\n") == "\"a\\\"b\\\\c$$$$d\\n\""
+}
+
+test "what a person writes cannot break out of XML" {
+    let c = config("Tom & 'Jerry'")?
+    for text in [ichor.cli.info_plist(c, true, true), ichor.cli.info_plist(c, false, false), ichor.cli.android_manifest(c)] {
+        assert text.contains("Tom &amp; &apos;Jerry&apos;")
+        assert !text.contains("& ")
+    }
+}
+
+test "a simulator app says so" {
+    let c = config("notes")?
+    assert ichor.cli.info_plist(c, true, true).contains("iPhoneSimulator")
+    assert ichor.cli.info_plist(c, true, false).contains("iPhoneOS<")
+}
+
+test "the entry has to be a main" {
+    let c = config("notes")?
+    c.build.entry = "notes"
+    assert (try ichor.cli.app_namespace(c)).is_err()
+}
+
+test "a phone host takes Ichor from where the app takes it" {
+    let own = "Dep { name: \"ichor.ios\", source: .Git { url: \"u\", tag: \"t\" } }"
+    assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } $own Dep { name: \"ui\" } ]", "ichor.ios") == own
+    assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } ]", "ichor.ios") == "Dep { name: \"ichor.ios\" }"
+}

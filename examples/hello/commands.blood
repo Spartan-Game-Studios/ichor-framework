@@ -1,0 +1,41 @@
+/// What the app can do. The windows reach it only through `ichor.App.invoke`.
+namespace hello
+
+pub struct State {
+    greeted: u64 = 0
+    counter: Counter = Counter {}
+}
+
+impl ichor.Commands for State {
+    fn run(mut s: State, command: str, payload: str) -> Result<str, ichor.Error> {
+        if ichor.plugin_command(command, "counter") is .Some(name) { return s.counter.run(name) }
+        match command {
+            "greet" => {
+                let name = (std.json.decode<str>(payload) ?? "").trim().clone()
+                if name.is_empty() { return .Err(ichor.Error.Failed { message: "Write a name first." }) }
+                s.greeted += 1
+                .Ok(std.json.encode("Hello, $name. Greeted from Blood."))
+            }
+            // No capability allows this one, which the app shows.
+            "open-vault" => .Ok(std.json.encode("The vault is open."))
+            _ => ichor.unknown(command)
+        }
+    }
+}
+
+/// A plugin is a type with state and commands of its own, which any app can hold.
+pub struct Counter { count: u64 = 0 }
+
+pub fn Counter.run(mut c: Counter, command: str) -> Result<str, ichor.Error> {
+    match command {
+        "add" => { c.count += 1; .Ok(std.json.encode(c.count)) }
+        _ => ichor.unknown(command)
+    }
+}
+
+pub fn build(platform: str) -> ichor.App<State> fails { ichor.Error } {
+    let app = ichor.App.new(ichor.Config.parse(ICHOR_JSON)?, State {}, platform)
+    app.permission_set(ichor.PermissionSet { identifier: "counter:default", permissions: ["counter:allow-add"] })?
+    app.listen("main", "counted")
+    app
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://bloodydocs.com/bloody.schema.json",
+  "title": "Ichor",
+  "titleTemplate": "%s | Ichor",
+  "description": "Ichor ports Tauri's application layer to Blood: one app for macOS, Windows, Linux, iOS and Android, drawn natively.",
+  "origin": "https://ichor-framework.com",
+  "trailingSlash": true,
+  "favicon": "/favicon.svg",
+  "logo": "logo.svg",
+  "content": "content",
+  "baseUrl": "",
+  "links": [
+    {
+      "text": "From Tauri",
+      "url": "/docs/from-tauri"
+    },
+    {
+      "text": "Reference",
+      "url": "/docs/reference/config"
+    }
+  ],
+  "theme": {
+    "layout": "window",
+    "neutral": "warm",
+    "accent": "light-dark(#7a5600, #f7d774)",
+    "accentFill": "light-dark(#a81c2b, #c9303c)"
+  },
+  "style": "style.css",
+  "footer": "Ichor is open source under MIT or Apache-2.0. It is not affiliated with the Tauri project."
+}

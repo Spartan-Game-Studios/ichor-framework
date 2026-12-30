@@ -1,0 +1,4 @@
+// Made by `ichor sync` from ichor.json. Do not edit.
+namespace hello
+
+pub const ICHOR_JSON: str = "{\n  \"productName\": \"Ichor Hello\",\n  \"version\": \"0.1.0\",\n  \"identifier\": \"com.ichorframework.hello\",\n  \"build\": { \"entry\": \"hello.main\" },\n  \"app\": {\n    \"windows\": [{ \"label\": \"main\", \"title\": \"Ichor Hello\", \"width\": 460, \"height\": 560 }],\n    \"capabilities\": [\n      {\n        \"identifier\": \"main\",\n        \"description\": \"What the main window may do. The vault is left out on purpose.\",\n        \"windows\": [\"main\"],\n        \"permissions\": [\"allow-greet\", \"counter:default\"]\n      }\n    ]\n  }\n}\n"

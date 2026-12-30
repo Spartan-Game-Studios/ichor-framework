@@ -1,0 +1,12 @@
+/// The smallest Ichor app with commands, a plugin, events and a capability that says no.
+Package {
+    name: "hello"
+    entry: "hello.main"
+    deps: [
+        Dep { name: "ichor" }
+        Dep { name: "ichor.ui" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "serumui", source: .Git { url: "https://github.com/rishabhx29/serumui", rev: "003c45efd17d7cec9e318234b6bc7debc5ee0d39" } }
+    ]
+}
