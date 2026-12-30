@@ -14,19 +14,74 @@
 }
 ::selection { background: #e0ab2f; color: #1c0a08; }
 
-.ic-hero { padding: 3rem 0 2rem; }
-.ic-hero .ic-title { color: var(--bd-ink); font-weight: 700; letter-spacing: -0.02em; font-size: clamp(2.2rem, 6vw, 3.8rem); line-height: 1.05; margin: 0 0 1rem; max-width: 16ch; text-wrap: balance; }
-.ic-hero .ic-title em { font-style: normal; color: var(--bd-accent); }
-.ic-hero p:not(.ic-title) { font-size: 1.15rem; color: var(--bd-muted); max-width: 56ch; }
-.ic-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
-.ic-actions a { padding: 0.65rem 1.2rem; border-radius: 0.5rem; font-weight: 600; text-decoration: none; }
-.ic-actions .ic-gold { background: #e0ab2f; color: #1c0a08; }
-.ic-actions .ic-gold:hover { background: #f7d774; }
-.ic-actions .ic-line { border: 1px solid var(--bd-line-strong); color: var(--bd-ink); }
-.ic-shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.25rem; align-items: start; margin: 1.5rem 0; }
-.ic-shots figure { margin: 0; }
-.ic-shots img { width: 100%; height: 22rem; object-fit: cover; object-position: top; border: 1px solid var(--bd-line-strong); border-radius: 0.75rem; background: #100a09; margin: 0; }
-.ic-shots figcaption { margin-top: 0.5rem; font-size: 0.9rem; color: var(--bd-muted); }
+/* The landing page takes the whole window: its own links stand in for the sidebar and the bars. */
+body:has(.ic-land) :is(.bd-topbar, .bd-sidebar, .bd-strip, .bd-edge, .bd-title, .bd-dock, .bd-foot, .bd-neighbors, .bd-page > :not(.bd-article), .bd-article > :not(.bd-prose):not(header)) { display: none; }
+body:has(.ic-land) :is(.bd-shell, .bd-panel, .bd-page, .bd-article, .bd-prose) { display: block; margin: 0; padding: 0; max-width: none; width: auto; border: 0; border-radius: 0; overflow: visible; box-shadow: none; }
+body:has(.ic-land) :is(.bd-shell, .bd-panel)::before, body:has(.ic-land) .bd-shell::after { content: none; }
+body:has(.ic-land) :is(.bd-pager, .bd-footer) { display: none; }
+body:has(.ic-land) { overflow-x: clip; background: var(--bd-panel); }
 
-/* The hero says what the title and the description say. They stay for screen readers. */
-.bd-article:has(.ic-hero) > header, main:has(.ic-hero) header:has(> #ichor) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ic-land { --gutter: max(5vw, 1.25rem); font-size: 1.0625rem; line-height: 1.6; color: var(--bd-ink); }
+.ic-land * { box-sizing: border-box; min-width: 0; }
+.ic-land :is(p, h2, figure, pre) { margin: 0; }
+.ic-land h2 { font-size: clamp(1.8rem, 3.6vw, 2.75rem); line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; text-wrap: balance; }
+.ic-land p { max-width: 58ch; color: var(--bd-muted); }
+.ic-land h2 + p { margin-top: 1rem; }
+.ic-land p + p { margin-top: 0.75rem; }
+
+.ic-hero { position: relative; isolation: isolate; min-height: min(100svh, 56rem); display: flex; flex-direction: column; padding: 0 var(--gutter); overflow: hidden; background: light-dark(#fffcf5, #100a09); }
+.ic-hero::before { content: ""; position: absolute; inset: 0; z-index: -2; background: radial-gradient(circle at 75% 45%, #e0ab2f55, transparent 28rem), radial-gradient(circle at 88% 60%, #c9303c44, transparent 24rem); }
+.ic-ink { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0; transition: opacity 0.6s; image-rendering: pixelated; }
+.ic-ink[data-on] { opacity: 1; }
+.ic-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.5rem; padding: 1.25rem 0; }
+.ic-nav a { padding: 0.6rem 0; color: var(--bd-ink); font-weight: 500; font-size: 1rem; text-decoration: none; }
+.ic-nav a:hover { text-decoration: underline; text-underline-offset: 0.3em; }
+.ic-nav .ic-brand { display: flex; align-items: center; gap: 0.5rem; margin-inline-end: auto; font-weight: 700; font-size: 1.2rem; }
+.ic-land .ic-nav img { width: 1.75rem; height: 1.75rem; margin: 0; border: 0; border-radius: 0; background: none; }
+.ic-lead { margin: auto 0; padding: 2rem 0 5rem; max-width: 36rem; }
+.ic-land .ic-title { color: var(--bd-ink); font-weight: 700; letter-spacing: -0.03em; font-size: clamp(2.5rem, 5.6vw, 4.4rem); line-height: 1.02; text-wrap: balance; }
+.ic-lead .ic-title + p { margin-top: 1.25rem; font-size: 1.15rem; color: var(--bd-ink); max-width: 46ch; }
+
+.ic-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+.ic-actions a, .ic-buttons button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.25rem; border: 1px solid transparent; border-radius: 0.5rem; font: inherit; font-size: 1rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ic-land .ic-gold { background: #e0ab2f; color: #1c0a08; }
+.ic-land .ic-gold:hover { background: #f7d774; }
+.ic-land .ic-blood { background: light-dark(#a81c2b, #c9303c); color: #fff; }
+.ic-land .ic-blood:hover { background: #8f1724; }
+.ic-land .ic-line { border-color: var(--bd-ink); color: var(--bd-ink); background: light-dark(#fffcf5, #100a09); }
+.ic-land :is(a, button, input):focus-visible { outline: 2px solid var(--bd-accent); outline-offset: 3px; }
+
+.ic-band { padding: clamp(3.5rem, 8vw, 7rem) var(--gutter); }
+.ic-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.5rem clamp(2rem, 6vw, 6rem); align-items: center; }
+.ic-deep { background: light-dark(#f3dfa8, #2a0b10); }
+.ic-deep p { color: var(--bd-ink); }
+
+.ic-demo { border: 1px solid var(--bd-line-strong); border-radius: 0.875rem; overflow: hidden; background: var(--bd-raised); }
+.ic-demo fieldset { margin: 0; padding: 1.25rem 1.5rem; border: 0; }
+.ic-demo legend { float: inline-start; width: 100%; padding: 0; margin-bottom: 0.5rem; font-weight: 600; }
+.ic-demo label { clear: both; display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; cursor: pointer; }
+.ic-land .ic-demo label > input[type="checkbox"] { opacity: 1; appearance: none; flex: none; width: 1.4rem; height: 1.4rem; margin: 0; border: 2px solid var(--bd-muted); border-radius: 0.3rem; background: none; cursor: pointer; }
+.ic-land .ic-demo label > input[type="checkbox"]:checked { border-color: #e0ab2f; background: #e0ab2f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8.500 3.300 3.300L13 4.800' fill='none' stroke='%231c0a08' stroke-width='2.500'/%3E%3C/svg%3E") center / 100%; }
+.ic-window { padding: 1.5rem; border-top: 1px solid var(--bd-line-strong); background: var(--bd-panel); }
+.ic-buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.ic-window output { display: block; min-height: 3.2em; margin-top: 1rem; overflow-wrap: anywhere; font-weight: 500; }
+.ic-window output[data-ok="false"] { color: light-dark(#9b1c28, #ff9a93); }
+
+.ic-shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1rem, 2.5vw, 2rem); margin: 2.5rem 0 2rem; }
+.ic-land .ic-shots img { display: block; width: 100%; height: clamp(20rem, 38vw, 34rem); object-fit: cover; object-position: left top; margin: 0; border: 1px solid #4a3524; border-radius: 0.875rem; background: #100a09; }
+.ic-shots figcaption { margin-top: 0.6rem; font-size: 1rem; color: var(--bd-ink); }
+/* The same question as NARROW in lander.js: the text goes on top, and the drop under it. */
+@media (max-width: 46rem), (max-aspect-ratio: 23/20) {
+  .ic-hero { min-height: 52rem; }
+  .ic-lead { margin: 0; padding-top: 1.5rem; }
+}
+@media (max-width: 46rem) {
+  .ic-shots { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); }
+  .ic-shots figure { flex: 0 0 78%; scroll-snap-align: center; }
+  .ic-nav { gap: 0 1.1rem; }
+}
+.ic-land .ic-term { padding: 1.75rem; overflow-x: auto; border: 1px solid #4a3524; border-radius: 0.875rem; background: #100a09; color: #f7d774; font-size: 1.05rem; line-height: 1.9; }
+.ic-land .ic-term code { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
+.ic-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding: 2rem var(--gutter); border-top: 1px solid var(--bd-line); font-size: 0.95rem; }
+.ic-land .ic-foot p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .ic-ink { transition: none; } }
