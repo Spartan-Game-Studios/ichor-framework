@@ -12,7 +12,7 @@ full: true
 <a class="ic-brand" href="/"><img src="/favicon.svg" alt="" width="26" height="26">Ichor</a>
 <a href="/docs/">Docs</a>
 <a href="/docs/from-tauri/">From Tauri</a>
-<a href="https://github.com/atticusofsparta/ichor-framework">GitHub</a>
+<a href="https://github.com/Spartan-Game-Studios/ichor-framework">GitHub</a>
 </nav>
 <div class="ic-lead">
 <p class="ic-title">Native apps with the blood of the gods</p>

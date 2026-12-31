@@ -10,7 +10,7 @@ WORKDIR /src
 COPY . .
 # Coolify deletes .git before building; with these the build fetches the history itself.
 ARG SOURCE_COMMIT=""
-ARG REPO_URL=https://github.com/atticusofsparta/ichor-framework
+ARG REPO_URL=https://github.com/Spartan-Game-Studios/ichor-framework
 RUN set -eu; \
     BLOODY=$(sed -nE 's/^[[:space:]]*BLOODY:[[:space:]]*["'\'']?([0-9A-Za-z.-]+).*/\1/p' .github/workflows/docs.yml | head -1); \
     SHA=$(sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*["'\'']?([0-9a-f]{64}).*/\1/p' .github/workflows/docs.yml | head -1); \

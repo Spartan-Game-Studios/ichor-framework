@@ -15,7 +15,7 @@ blood --version
 ### Build the command line
 
 ```sh
-git clone https://github.com/atticusofsparta/ichor-framework
+git clone https://github.com/Spartan-Game-Studios/ichor-framework
 cd ichor-framework
 blood build ichor.cli.main --release -o ichor
 ```

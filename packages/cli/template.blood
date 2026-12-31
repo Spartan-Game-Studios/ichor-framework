@@ -1,7 +1,7 @@
 /// What `ichor new` writes.
 namespace ichor.cli
 
-const SOURCE: str = "https://github.com/atticusofsparta/ichor-framework"
+const SOURCE: str = "https://github.com/Spartan-Game-Studios/ichor-framework"
 
 pub fn is_one_of(word: str, words: [str]) -> bool {
     for w in words { if w == word { return true } }

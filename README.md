@@ -15,7 +15,7 @@ In Greek myth, ichor is the golden fluid in the veins of the gods.
 You need Blood 0.0.28.
 
 ```sh
-git clone https://github.com/atticusofsparta/ichor-framework
+git clone https://github.com/Spartan-Game-Studios/ichor-framework
 cd ichor-framework
 blood build ichor.cli.main --release -o ichor
 cd examples/hello
