@@ -1,5 +1,5 @@
-# Builds the docs on every change, and puts main on GitHub Pages (https://ichor-framework.com).
-# Settings → Pages → Source: GitHub Actions.
+# Checks and builds the docs on every change. https://ichor-framework.com itself is built from
+# docs/Dockerfile on our own server, which reads Bloody's version and checksum from this file.
 name: docs
 
 on:
@@ -35,21 +35,3 @@ jobs:
           echo "$RUNNER_TEMP/bloody-$BLOODY-linux-x64" >> "$GITHUB_PATH"
       - working-directory: docs
         run: bloody check --strict && bloody build
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs/out
-
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
