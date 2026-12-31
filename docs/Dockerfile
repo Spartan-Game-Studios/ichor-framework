@@ -1,5 +1,6 @@
 # Ichor docs image, built by Coolify on daemongate (or: `docker build -f docs/Dockerfile .` from the repo root).
-# Needs the full git history for page dates: in Coolify, Advanced → turn off shallow clone.
+# Needs the full git history for page dates. With a .git folder in the context it is used as is;
+# without one (Coolify) the build clones REPO_URL and checks the files match SOURCE_COMMIT.
 # Bloody's version and checksum come from .github/workflows/docs.yml.
 FROM node:24-bookworm-slim AS build
 RUN apt-get update \
@@ -7,6 +8,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
+# Coolify deletes .git before building; with these the build fetches the history itself.
+ARG SOURCE_COMMIT=""
+ARG REPO_URL=https://github.com/atticusofsparta/ichor-framework
 RUN set -eu; \
     BLOODY=$(sed -nE 's/^[[:space:]]*BLOODY:[[:space:]]*["'\'']?([0-9A-Za-z.-]+).*/\1/p' .github/workflows/docs.yml | head -1); \
     SHA=$(sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*["'\'']?([0-9a-f]{64}).*/\1/p' .github/workflows/docs.yml | head -1); \
@@ -16,6 +20,14 @@ RUN set -eu; \
     tar -xzf /tmp/bloody.tgz -C /opt; \
     export PATH="/opt/bloody-$BLOODY-linux-x64:$PATH"; \
     git config --global --add safe.directory /src; \
+    if [ ! -d .git ]; then \
+      echo "no .git in the build context (Coolify removes it): fetching history for $SOURCE_COMMIT"; \
+      echo "$SOURCE_COMMIT" | grep -Eq '^[0-9a-f]{40}$' || { echo "SOURCE_COMMIT not set (Coolify: Advanced → Include source commit in build)"; exit 1; }; \
+      git clone --quiet --no-checkout "$REPO_URL" /tmp/history; \
+      mv /tmp/history/.git .git; \
+      git reset --quiet "$SOURCE_COMMIT"; \
+      git diff --quiet || { echo "build context does not match $SOURCE_COMMIT"; git diff --stat | tail -5; exit 1; }; \
+    fi; \
     if [ "$(git rev-parse --is-shallow-repository)" != false ]; then echo "full git history needed (turn off shallow clone)"; exit 1; fi; \
     cd docs; \
     bloody check --strict; \
