@@ -10,7 +10,7 @@ on:
 
 env:
   BLOOD: 0.0.28
-  BLOODY: 0.3.2
+  BLOODY_VERSION: 0.3.2
 
 jobs:
   linux:
@@ -46,10 +46,10 @@ jobs:
           echo "$BLOOD_SHA256  /tmp/blood.tar.gz" | sha256sum -c
           mkdir /tmp/blood && tar -xzf /tmp/blood.tar.gz -C /tmp/blood
           dirname "$(find /tmp/blood -name blood -type f | head -1)" >> "$GITHUB_PATH"
-          curl -fsSLo /tmp/bloody.tar.gz "https://github.com/madster456/bloody/releases/download/v$BLOODY/bloody-$BLOODY-linux-x64.tar.gz"
+          curl -fsSLo /tmp/bloody.tar.gz "https://github.com/madster456/bloody/releases/download/v$BLOODY_VERSION/bloody-$BLOODY_VERSION-linux-x64.tar.gz"
           echo "$BLOODY_SHA256  /tmp/bloody.tar.gz" | sha256sum -c
           tar -xzf /tmp/bloody.tar.gz -C /tmp
-          echo "/tmp/bloody-$BLOODY-linux-x64" >> "$GITHUB_PATH"
+          echo "/tmp/bloody-$BLOODY_VERSION-linux-x64" >> "$GITHUB_PATH"
       - name: Get Microsoft's SDK, to build for Windows
         run: |
           curl -fsSLo /tmp/xwin.tar.gz "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz"
