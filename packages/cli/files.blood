@@ -38,7 +38,7 @@ pub fn open(snapshot: [u8]) -> u64 {
 pub fn close(handle: u64) -> bool { std.hot.try_box_drop<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle) }
 
 @export(\"blood_${os}_event\")
-pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce_motion: bool, text: [u8]) -> u32 needs { ui.WindowHost } {
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce_motion: bool, text: [u8]) -> u32 needs { ui.WindowHost, ichor.native.System } {
     let .Some(app) = std.hot.try_box_take<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle) else { return 0 }
     defer { std.hot.box_put<ichor.$os.Live<$ns.Model, $ns.Msg>>(handle, move app) }
     app.event(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now }, reduce_motion, text)
@@ -57,7 +57,8 @@ pub fn host_package(ns: str, os: str) -> str { "${ns.replace(".", "_")}_$os" }
 /// The app's own line for a dependency, so that the host takes it from the same source.
 /// An app inside Ichor's workspace has none.
 pub fn dep_line(package: str, name: str) -> str {
-    let plain = "Dep { name: \"$name\" }"
+    let ffi = if is_one_of(name, ["ichor.native", "ichor.ios", "ichor.android"]) { ", allow_ffi: true" } else { "" }
+    let plain = "Dep { name: \"$name\"$ffi }"
     let from = package.find("Dep { name: \"$name\"") catch { _ => { return plain } }
     let depth: u64 = 0
     let bytes = std.bytes.of_str(package)
@@ -75,7 +76,7 @@ pub fn host_manifest(ns: str, os: str, package: str) -> str {
     let link = if os == "android" {
         "
         common: Link {
-            c_sources: [\"android/host/native_activity.c\", \"android/host/vulkan_android.c\", \"android/host/vulkan_text_android.c\", \"android/host/text_android.c\", \"android/host/text_atlas_android.c\", \"android/host/bootstrap_android.c\"]
+            c_sources: [\"android/host/native_activity.c\", \"android/host/vulkan_android.c\", \"android/host/vulkan_text_android.c\", \"android/host/text_android.c\", \"android/host/text_atlas_android.c\", \"android/host/bootstrap_android.c\", \"android/host/ichor_android.c\"]
             include_dirs: [\"android\"]
             c_flags: [\"-std=c23\"]
             libs: [\"android\", \"log\", \"m\", \"dl\"]
@@ -88,6 +89,7 @@ Package {
     deps: [
         Dep { name: \"$ns\" }
         ${dep_line(package, "ichor.$os")}
+        ${dep_line(package, "ichor.native")}
         Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }$host_dep
     ]
     ffi: Ffi {
@@ -127,16 +129,39 @@ $icon"
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>${c.version}</string>
 	<key>CFBundleVersion</key><string>${c.version}</string>
-$more</dict>
+${plain_http(c.fetches(if ios { "ios" } else { "macos" }))}$more</dict>
 </plist>
 "
 }
 
+/// Apple's systems refuse `http://` unless the app names the server.
+pub fn plain_http(fetches: [str]) -> str {
+    let hosts = Set.new<str>()
+    let inner = ""
+    for f in fetches {
+        if !f.starts_with("http://") { continue }
+        let server = (f.split("/").get(2) ?? "").clone()
+        let host = (server.split(":").get(0) ?? "").lower()
+        let sub = host.starts_with("*.") && !host[2..host.len()].contains("*")
+        let name = if sub { host[2..host.len()].clone() } else { host.clone() }
+        if name.contains("*") { return "	<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>\n" }
+        if !hosts.insert(host.clone()) { continue }
+        inner.push("<key>${xml(name)}</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/><key>NSIncludesSubdomains</key><${if sub { "true" } else { "false" }}/></dict>")
+    }
+    if inner.is_empty() { return "" }
+    "	<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict>$inner</dict></dict>\n"
+}
+
 pub fn android_manifest(c: ichor.Config) -> str {
+    let fetches = c.fetches("android")
+    let internet = if fetches.is_empty() { "" } else { "\n    <uses-permission android:name=\"android.permission.INTERNET\" />" }
+    let plain = false
+    for f in fetches { if f.starts_with("http://") { plain = true } }
+    let clear = if plain { " android:usesCleartextTraffic=\"true\"" } else { "" }
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"${c.identifier}\" android:versionCode=\"${c.version_code()}\" android:versionName=\"${c.version}\">
-    <uses-sdk android:minSdkVersion=\"28\" android:targetSdkVersion=\"34\" />
-    <application android:label=\"${xml(c.product_name)}\" android:hasCode=\"false\" android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">
+    <uses-sdk android:minSdkVersion=\"28\" android:targetSdkVersion=\"34\" />$internet
+    <application android:label=\"${xml(c.product_name)}\" android:hasCode=\"false\"$clear android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">
         <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|screenLayout|keyboardHidden|uiMode|density\" android:windowSoftInputMode=\"adjustResize\">
             <meta-data android:name=\"android.app.lib_name\" android:value=\"app\" />
             <intent-filter>
@@ -179,3 +204,27 @@ int main(int argc, char **argv) {
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(AppDelegate.class)); }
 }
 "#
+
+/// Blood's iOS host has the renderer for fonts and images, but not the calls that reach it.
+const IOS_HOST: [(str, str); 2] = [
+    ("    if (nm) NSLog(@\"Blood iOS: image uploads unavailable\");\n", ""),
+    ("uint64_t blood_ui_toggle_fullscreen(uint64_t h) { (void)h; return 0; }\n", r#"uint64_t blood_ui_toggle_fullscreen(uint64_t h) { (void)h; return 0; }
+
+uint64_t blood_ui_font(uint64_t h, uint64_t face, const uint8_t *spec, uint64_t len, uint64_t weight) {
+    BloodSurface *s = surface(h);
+    return s && s.renderer && face <= 255 && ui_metal_register_face(s.renderer, (uint32_t)face, spec, len, weight > 3 ? 3 : (uint32_t)weight);
+}
+
+uint64_t blood_ui_image(uint64_t h, uint64_t image, const uint8_t *rgba, uint64_t len, uint64_t w, uint64_t high) {
+    BloodSurface *s = surface(h);
+    if (!s || !s.renderer || image > UINT32_MAX || w > UINT32_MAX || high > UINT32_MAX) return 0;
+    return ui_metal_upload_image(s.renderer, (uint32_t)image, rgba, len, (uint32_t)w, (uint32_t)high);
+}
+"#),
+]
+
+/// Tells `android.c` of `ichor.native` about the activity.
+const ANDROID_HOST: [(str, str); 2] = [
+    ("    host->activity = activity;\n", "    host->activity = activity;\n    ichor_android_activity(activity);\n"),
+    ("BLOOD_ANDROID_EXPORT void ANativeActivity_onCreate(\n", "void ichor_android_activity(ANativeActivity *activity);\n\nBLOOD_ANDROID_EXPORT void ANativeActivity_onCreate(\n"),
+]

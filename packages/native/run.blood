@@ -1,0 +1,21 @@
+namespace ichor.native
+
+/// Opens a window for the app and runs it until the window closes. Gives 0, or 2 when no window
+/// could be opened. `ui.run` does the same without requests, fonts and images.
+pub fn run<A: ui.App<Msg> + ichor.Host<Msg>, Msg: std.Clone>(window: ichor.WindowConfig, move app: A) -> u8 needs { ui.WindowHost, System } {
+    let (w, h) = (window.width.to_f32(), window.height.to_f32())
+    let sh = ui.Window.open(w, h, window.title, .Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let scene = ui.Scene.new<Msg>(w, h)
+    let engine = Engine {}
+    let text = ui.OutlineText {}
+    let events = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    loop {
+        let _ = engine.pump(mut scene, mut app, sh.host_handle())
+        let kind = scene.step_host(app, mut sh)
+        if !(kind is .Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, scene.wants_frame()) }
+        let into = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 32)
+        if !sh.poll_inputs(16, mut into, mut scene, mut app, text) { return 0 }
+    }
+}

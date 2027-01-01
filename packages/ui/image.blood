@@ -1,0 +1,5 @@
+namespace ichor.ui
+
+/// Draws an image of `App.image` or `App.add_image`, stretched to `size`. Until it is there, the box is
+/// empty and keeps its size.
+pub fn image<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, id: u32) { v.image(key, size, ui.ImageId { raw: id }) }

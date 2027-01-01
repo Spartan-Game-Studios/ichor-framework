@@ -5,10 +5,5 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         std.sys.Stdio.eprintln("hello: ${e.message()}")
         return 1
     } }
-    let w = m.app.config.window("main") ?? ichor.WindowConfig {}
-    provide { ui.WindowHost } {
-        ui.run(w.title, w.width.to_f32(), w.height.to_f32(), move m,
-            { m, mut v => ui.App.draw(m, mut v) },
-            { mut m, move msg, move cmds => { ui.App.on(mut m, msg, mut cmds); move cmds } })
-    }
+    provide { ui.WindowHost, ichor.native.System } { ichor.native.run(m.app.config.window("main") ?? ichor.WindowConfig {}, move m) }
 }

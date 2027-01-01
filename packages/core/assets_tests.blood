@@ -1,0 +1,59 @@
+namespace ichor.assets.tests
+
+struct Nothing {}
+impl ichor.Commands for Nothing {
+    fn run(mut _s: Nothing, command: str, _payload: str) -> Result<str, ichor.Error> { ichor.unknown(command) }
+}
+
+fn settings(assets: str) -> ichor.Config fails { ichor.Error } {
+    ichor.Config.parse("{\"productName\":\"T\",\"identifier\":\"com.example.t\",\"assets\":$assets}")?
+}
+
+fn app() -> ichor.App<Nothing> fails { ichor.Error } {
+    let c = settings("{\"fonts\":[{\"name\":\"title\",\"file\":\"assets/a.ttf\"},{\"name\":\"code\",\"file\":\"assets/b.otf\"}],\"images\":[{\"name\":\"drop\",\"file\":\"assets/drop.png\"}]}")?
+    ichor.App.new(c, Nothing {}, "macos")
+}
+
+const PNG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+
+test "the settings' fonts and images have numbers, and the host gets them first" {
+    let a = app()?
+    assert a.font("title") == 16 && a.font("code") == 17 && a.font("nope") == 0
+    assert a.image("drop") == 1 && a.image("nope") == 0
+    let out = a.take_outbox()
+    assert out.fonts == [ichor.FontFile { face: 16, file: "assets/a.ttf" }, ichor.FontFile { face: 17, file: "assets/b.otf" }]
+    assert out.images == [ichor.Picture { id: 1, file: "assets/drop.png" }]
+    assert a.take_outbox() == ichor.Outbox {}
+}
+
+test "images that are added come after those of the settings, and a free number is used again" {
+    let a = app()?
+    let _ = a.take_outbox()
+    assert a.add_image(PNG.to_vec())? == 2
+    assert a.add_image(PNG.to_vec())? == 3
+    a.remove_image(2)
+    a.remove_image(2)
+    a.remove_image(1)
+    a.remove_image(0)
+    a.remove_image(99)
+    assert a.add_image(PNG.to_vec())? == 2
+    let ids: Vec<(u32, bool)> = []
+    for p in a.take_outbox().images { ids.push((p.id, p.bytes.is_empty())) }
+    assert ids == [(2, false), (3, false), (2, true), (2, false)]
+}
+
+test "only bytes of an image are added" {
+    let a = app()?
+    for bad in ["", "P", "<svg/>", "GIF", "RIFF1234WAVE", "PNG"] { assert (try a.add_image(std.bytes.of_str(bad))).is_err() }
+    for good in ["GIF89a", "RIFF1234WEBPVP8 "] { assert ichor.is_picture(std.bytes.of_str(good)) }
+    assert ichor.is_picture([255, 216, 255, 224])
+}
+
+test "a file has to be in assets, with a plain name and a known ending" {
+    for file in ["a.ttf", "/assets/a.ttf", "assets/../a.ttf", "assets/.a.ttf", "assets//a.ttf", "assets/a b.ttf", "assets/a'b.ttf", "assets\\\\a.ttf", "assets/a.woff", "assets/", ""] {
+        assert (try settings("{\"fonts\":[{\"name\":\"x\",\"file\":\"$file\"}]}")).is_err()
+    }
+    assert (try settings("{\"fonts\":[{\"name\":\"x\",\"file\":\"assets/fonts/A-b_2.TTF\"}]}")).is_ok()
+    assert (try settings("{\"images\":[{\"name\":\"x\",\"file\":\"assets/a.png\"},{\"name\":\"x\",\"file\":\"assets/b.png\"}]}")).is_err()
+    assert (try settings("{\"images\":[{\"name\":\"\",\"file\":\"assets/a.png\"}]}")).is_err()
+}

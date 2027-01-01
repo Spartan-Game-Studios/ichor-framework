@@ -1,0 +1,78 @@
+namespace ichor.fetch.tests
+
+struct Nothing {}
+impl ichor.Commands for Nothing {
+    fn run(mut _s: Nothing, command: str, _payload: str) -> Result<str, ichor.Error> { ichor.unknown(command) }
+}
+
+fn app(platform: str) -> ichor.App<Nothing> fails { ichor.Error } {
+    let json = "{\"productName\":\"T\",\"identifier\":\"com.example.t\",\"app\":{\"windows\":[{\"label\":\"main\"},{\"label\":\"other\"}],\"capabilities\":[{\"identifier\":\"net\",\"windows\":[\"main\"],\"fetch\":[\"https://api.example.com/v1/*\",\"/data/*\"]}]}}"
+    ichor.App.new(ichor.Config.parse(json)?, Nothing {}, platform)
+}
+
+test "an address has to match all of a pattern" {
+    for (pattern, url) in [
+        ("https://api.example.com/*", "https://api.example.com/a?b=c"), ("https://api.example.com/*", "https://API.example.com"),
+        ("https://*.example.com/*", "https://a.example.com/x"), ("/api/*", "/api/x"), ("http://localhost:8080/*", "http://localhost:8080/x"),
+    ] { assert ichor.url_matches(pattern, url) }
+    for (pattern, url) in [
+        ("https://api.example.com/*", "http://api.example.com/a"), ("https://api.example.com/*", "https://api.example.com.evil.com/"),
+        ("https://*.example.com/*", "https://evil.com/.example.com/x"), ("https://*.example.com/*", "https://evil.com?.example.com/x"),
+        ("https://*.example.com/*", "https://evil.com#.example.com/x"), ("https://api.example.com/*", "https://api.example.com:8443/"),
+        ("https://api.example.com/v1/*", "https://api.example.com/v2/a"), ("/api/*", "//evil.com/api/x"), ("/api/*", "https://evil.com/api/x"),
+    ] { assert !ichor.url_matches(pattern, url) }
+}
+
+test "an address that a browser reads differently is refused" {
+    for url in [
+        "https://api.example.com@evil.com/", "https://api.example.com\\@evil.com/", "/api/../admin", "/api/%2e%2E/admin", "/api/.%2e/admin",
+        "/\\evil.com/", " https://evil.com/", "/a\tpi/x", "javascript:alert(1)", "data:text/plain,x", "api/x", "", "https://", "/api/..?x", "/api/..#x",
+    ] { assert !ichor.url_matches("/*", url) && !ichor.url_matches("https://*/*", url) }
+    assert ichor.url_matches("/api/*", "/api/x?up=../..")
+}
+
+test "a window without the address may not fetch it" {
+    let a = app("web")?
+    assert a.fetch("main", ichor.Request { url: "https://api.example.com/v1/a" })? == 1
+    assert a.fetch("main", ichor.Request { url: "/data/b" })? == 2
+    for (window, url) in [("other", "/data/b"), ("main", "https://evil.com/"), ("main", "/data/../secret")] {
+        let r = try a.fetch(window, ichor.Request { url: url.clone() })
+        assert r == .Err(ichor.Error.Denied { window: window.clone(), permission: "fetch $url" })
+    }
+    let sent = a.take_outbox().requests
+    assert sent.len() == 2
+    assert sent[1].request.url == "/data/b"
+    assert a.take_outbox().requests.is_empty()
+}
+
+test "every platform fetches, but only a page has a server of its own" {
+    for platform in ["macos", "linux", "windows", "ios", "android", "web"] {
+        let a = app(platform)?
+        assert a.fetch("main", ichor.Request { url: "https://api.example.com/v1/a" })? == 1
+        assert (try a.fetch("main", ichor.Request { url: "/data/b" })).is_ok() == (platform == "web")
+    }
+}
+
+test "a request cannot smuggle in another" {
+    let a = app("macos")?
+    let url = "https://api.example.com/v1/a"
+    for method in ["", "GET /", "GET\r\nX: y", "TRACE", "connect"] { assert (try a.fetch("main", ichor.Request { url: url.clone(), method: method.clone() })).is_err() }
+    for (name, value) in [("", "a"), ("a b", "c"), ("a:", "b"), ("a", "b\r\nc: d"), ("a\n", "b"), ("a", "b\nc")] {
+        assert (try a.fetch("main", ichor.Request { url: url.clone(), headers: [ichor.Header { name: name.clone(), value: value.clone() }] })).is_err()
+    }
+    assert a.take_outbox().requests.is_empty()
+    assert a.fetch("main", ichor.Request { url, method: "PATCH", headers: [ichor.Header { name: "X-Name", value: "Zoë\t1" }] })? == 1
+}
+
+test "a pattern that means nothing is a mistake in the settings" {
+    let json = "{\"productName\":\"T\",\"identifier\":\"com.example.t\",\"app\":{\"capabilities\":[{\"identifier\":\"net\",\"fetch\":[\"api.example.com\"]}]}}"
+    assert (try ichor.Config.parse(json)).is_err()
+}
+
+test "what JavaScript answers becomes a response" {
+    let .Some(r) = ichor.Response.from_head("{\"id\":7,\"status\":201,\"headers\":[{\"name\":\"content-type\",\"value\":\"a\"}],\"error\":\"\"}", [104, 105]) else { assert false; return }
+    assert r.id == 7 && r.ok() && r.text() == .Some("hi") && r.header("Content-Type") == .Some("a")
+    assert ichor.Response.from_head("{", []) is .None
+    let bad = ichor.Response { id: 1, body: [255] }
+    assert !bad.ok() && bad.text() is .None
+}

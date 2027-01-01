@@ -8,8 +8,8 @@ Each desktop app is built on its own system.
 | System | `ichor build` makes | Needs |
 |---|---|---|
 | macOS 15 or later | `Name.app`, signed for this computer only | Xcode or its command line tools |
-| Linux | A folder with `bin/app` and a `.desktop` file | What Blood's `ui` package links |
-| Windows | `Name.exe` | What Blood's `ui` package links |
+| Linux | A folder with `bin/app`, `share/app` and a `.desktop` file | What Blood's `ui` package links |
+| Windows | A folder with `Name.exe` and `assets` | What Blood's `ui` package links |
 
 `bundle.icon` in [the settings](../reference/config.md) is for macOS.
 

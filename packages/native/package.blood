@@ -1,0 +1,23 @@
+/// `ichor.native`: windows, requests, fonts and images outside a browser. `host/` has the C for each
+/// system. The CLI compiles the files for phones into an app.
+Package {
+    name: "ichor.native"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "ichor" }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["ichor_net_open", "ichor_net_start", "ichor_net_next", "ichor_net_take", "ichor_asset_path", "ichor_asset_read"]
+        macos: Link {
+            c_sources: ["host/apple.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["Foundation"]
+        }
+        linux: Link { c_sources: ["host/linux.c"], c_flags: ["-std=c23"], libs: ["dl"] }
+        windows: Link { c_sources: ["host/windows.c"], c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DUNICODE", "-D_UNICODE"], libs: ["winhttp"] }
+    }
+}

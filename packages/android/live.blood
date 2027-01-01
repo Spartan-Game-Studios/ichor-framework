@@ -6,6 +6,7 @@ priv const FIELD_BYTES: u32 = 4096
 pub struct Live<A, Msg> {
     app: A
     surface: ui.android.Surface<Msg>
+    priv engine: ichor.native.Engine = ichor.native.Engine.new()
 }
 
 pub fn Live.new<A, Msg>(move app: A) -> Live<A, Msg> {
@@ -13,14 +14,17 @@ pub fn Live.new<A, Msg>(move app: A) -> Live<A, Msg> {
 }
 
 /// Takes one event of the host and answers with its request bits.
-pub fn Live.event<A: ui.App<Msg>, Msg: std.Clone>(
+pub fn Live.event<A: ui.App<Msg> + ichor.Host<Msg>, Msg: std.Clone>(
     mut l: Live<A, Msg>, handle: u64, ev: ui.engine.HostEvent, reduce_motion: bool, text: [u8],
-) -> u32 needs { ui.WindowHost } {
+) -> u32 needs { ui.WindowHost, ichor.native.System } {
     l.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
     l.input(ev, text)
+    let waiting = l.engine.pump(mut l.surface.inner.window, mut l.app, handle)
     // Android has a surface to draw on only during a tick.
     if ev.kind == ui.engine.EV_TICK { l.surface.frame(l.app, handle) }
-    l.surface.requests(if l.editing() { FIELD_BYTES } else { 0 }, false)
+    let asks = l.surface.requests(if l.editing() { FIELD_BYTES } else { 0 }, false)
+    // Another frame is what brings the host back for an answer.
+    if waiting { asks | ui.android.REQ_WANTS_FRAME } else { asks }
 }
 
 /// The part of `event` that needs no host.

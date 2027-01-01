@@ -1,0 +1,81 @@
+namespace ichor.web.tests
+
+@derive(Eq) enum Msg { Tap }
+struct Page { text: str, width: f32 }
+
+impl ui.App<Msg> for Page {
+    fn draw(p: Page, mut v: ui.View<Msg>) {
+        let style = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+        v.col("root", ui.Box { w: .Fixed(p.width) }) { mut v => v.text("t", p.text, style) }
+    }
+    fn on(mut _p: Page, _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
+}
+
+fn font() -> ui.Font { ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }
+
+/// Lays `text` out and learns what it lacks: `i` is 4 wide, other ASCII 10, the rest 20.
+fn learned(text: str) -> ichor.web.Text {
+    let t = ichor.web.Text.new()
+    let w = ui.Scene.open<Msg>(16, 400.0, 400.0)
+    let sh = ui.FakeShell {}
+    let page = Page { text: text.clone(), width: 400.0 }
+    let _ = w.step(page, mut sh, t)
+    for need in t.missing(w.slab.v.decl) {
+        let widths: Vec<f32> = []
+        for c in need.chars { widths.push(if c == 105 { 4.0 } else if c < 127 { 10.0 } else { 20.0 }) }
+        t.learn(need, widths)
+    }
+    assert t.missing(w.slab.v.decl).is_empty()
+    t
+}
+
+fn wrap(t: ichor.web.Text, text: str, width: f32) -> ui.engine.GlyphMetrics {
+    ui.engine.TextSystem.wrap(t, font(), std.bytes.of_str(text), 0, text.len().to_u32(), width)
+}
+
+test "each character has its own width, in any script" {
+    let text = "ii aé日"
+    let t = learned(text)
+    let m = ui.engine.TextSystem.line(t, font(), std.bytes.of_str(text), 0, text.len().to_u32())
+    assert m.w == 4.0 + 4.0 + 10.0 + 10.0 + 20.0 + 20.0
+    let old = ui.OutlineText {}.line(font(), std.bytes.of_str(text), 0, text.len().to_u32())
+    assert m.h == old.h && m.base == old.base
+}
+
+test "a character is asked for once, and only in a font that uses it" {
+    let w = ui.Scene.open<Msg>(16, 400.0, 400.0)
+    let sh = ui.FakeShell {}
+    let page = Page { text: "éaé", width: 400.0 }
+    let _ = w.step(page, mut sh, ichor.web.Text.new())
+    let needs = ichor.web.Text.new().missing(w.slab.v.decl)
+    assert needs.len() == 1
+    assert needs[0].chars.len() == 96
+    assert needs[0].text.len() == 97
+    assert needs[0].size == 20.0
+}
+
+test "lines break between words and inside a long one" {
+    let t = learned("aa bb cc")
+    let one = wrap(t, "aa bb cc", 200.0)
+    let two = wrap(t, "aa bb cc", 60.0)
+    assert one.w == 80.0
+    assert two.w == 50.0 && two.h == one.h * 2.0
+    assert wrap(t, "aaaaaaaaaa", 40.0).h == one.h * 3.0
+    assert wrap(t, "aa\nbb", 200.0).h == one.h * 2.0
+    assert wrap(t, "", 200.0).h == one.h
+}
+
+test "a page lays out again when its text gets long, short or new" {
+    let t = ichor.web.Text.new()
+    let w = ui.Scene.open<Msg>(16, 400.0, 400.0)
+    let sh = ui.FakeShell {}
+    for text in ["short", "window main does not have the permission fetch https://example.com/", "offline \"x\" \n", "é", "", "a\n\nb"] {
+        let page = Page { text: text.clone(), width: 120.0 }
+        for _ in 0..3u64 {
+            w.invalidate()
+            let _ = w.step(page, mut sh, t)
+            for need in t.missing(w.slab.v.decl) { t.learn(need, Vec.filled<f32>(need.chars.len(), 9.0)) }
+        }
+        assert t.missing(w.slab.v.decl).is_empty()
+    }
+}

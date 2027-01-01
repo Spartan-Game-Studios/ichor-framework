@@ -1,0 +1,187 @@
+/// Text as wide as the browser draws it.
+///
+/// Blood's browser surface gives every character the same width, and then words lose their ends
+/// (https://github.com/anomalyco/blood/issues/2814). Layout may not call the browser, so it uses the
+/// widths in `Text`. After a layout, `Text.missing` tells which ones the browser still has to measure.
+namespace ichor.web
+
+/// Enough for any design. An app that animates a font's size must not fill the memory.
+priv const MAX_ROWS: u64 = 128
+
+/// Text with more lines than this in one piece is cut off.
+priv const MAX_LINES: u64 = 4096
+
+priv struct Row {
+    face: u8
+    size: f32
+    /// Space to `~`.
+    ascii: Vec<f32>
+    more: Map<u32, f32>
+}
+
+pub struct Text {
+    priv rows: Vec<Row>
+    /// Line breaks, for `wrap`: layout may not allocate.
+    priv breaks: Vec<u8>
+}
+
+pub fn Text.new() -> Text { Text { rows: [], breaks: Vec.filled<u8>(MAX_LINES, 10) } }
+
+/// Characters of one font to measure, each of them once.
+@derive(Eq)
+pub struct Need {
+    face: u8
+    size: f32
+    chars: Vec<u32>
+    text: Vec<u8>
+}
+
+fn size_of(font: ui.Font) -> f32 { font.effective_scale() * 13.0 }
+
+/// The character that starts at `i`, and its bytes. Blood's strings are UTF-8 already.
+priv fn char_at(b: Vec<u8>, i: u64, end: u64) -> (u32, u64) {
+    let c = b[i].to_u32()
+    let n: u64 = if c < 0x80 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 }
+    if n == 1 || i + n > end { return (c, 1) }
+    let cp = if n == 2 { c & 0x1f } else if n == 3 { c & 0x0f } else { c & 0x07 }
+    for k in 1..n { cp = (cp << 6) | (b[i + k].to_u32() & 0x3f) }
+    (cp, n)
+}
+
+priv fn Text.row(t: Text, face: u8, size: f32) -> Option<u64> {
+    for i in 0..t.rows.len() { if t.rows[i].face == face && t.rows[i].size == size { return .Some(i) } }
+    .None
+}
+
+priv fn Text.width(t: Text, row: Option<u64>, size: f32, c: u32) -> f32 {
+    if row is .Some(r) {
+        if c >= 32 && c <= 126 { return t.rows[r].ascii[(c - 32).to_u64()] }
+        return t.rows[r].more.get(c) ?? size * 7.0 / 13.0
+    }
+    size * 7.0 / 13.0
+}
+
+/// What the text of a layout has that nobody measured yet.
+pub fn Text.missing(t: Text, d: ui.engine.Decl) -> Vec<Need> {
+    let needs: Vec<Need> = []
+    for i in 0..d.text_len.len() {
+        if d.text_len[i] == 0 { continue }
+        let face = d.font[i].face
+        let size = size_of(d.font[i])
+        if !(size > 0.0) { continue }
+        let row = t.row(face, size)
+        if row is .None && t.rows.len() + needs.len() >= MAX_ROWS { continue }
+        let at: Option<u64> = .None
+        for n in 0..needs.len() { if needs[n].face == face && needs[n].size == size { at = .Some(n) } }
+        if row is .None && at is .None {
+            let need = Need { face, size, chars: [], text: [] }
+            for c in 32u32..127u32 { need.chars.push(c); need.text.push(c.to_u8()) }
+            at = .Some(needs.len())
+            needs.push(move need)
+        }
+        let p = d.text_at[i].to_u64()
+        let end = std.num.min<u64>(p + d.text_len[i].to_u64(), d.bytes.len())
+        while p < end {
+            let (c, n) = char_at(d.bytes, p, end)
+            if c > 126 {
+                let known = if row is .Some(r) { t.rows[r].more.contains(c) } else { false }
+                if !known {
+                    let k = at ?? needs.len()
+                    if k == needs.len() { needs.push(Need { face, size, chars: [], text: [] }) }
+                    at = .Some(k)
+                    if !needs[k].chars.contains(c) {
+                        needs[k].chars.push(c)
+                        for j in p..p + n { needs[k].text.push(d.bytes[j]) }
+                    }
+                }
+            }
+            p += n
+        }
+    }
+    needs
+}
+
+/// Keeps what the browser measured: a width for each of `need.chars`.
+pub fn Text.learn(mut t: Text, need: Need, widths: [f32]) {
+    if widths.len() != need.chars.len() { return }
+    let r = t.row(need.face, need.size) ?? t.rows.len()
+    if r == t.rows.len() {
+        t.rows.push(Row { face: need.face, size: need.size, ascii: Vec.filled<f32>(95, need.size * 7.0 / 13.0), more: Map.new<u32, f32>() })
+    }
+    for i in 0..widths.len() {
+        let c = need.chars[i]
+        let w = if widths[i] >= 0.0 && std.f32.is_finite(widths[i]) { widths[i] } else { 0.0 }
+        if c >= 32 && c <= 126 { t.rows[r].ascii[(c - 32).to_u64()] = w } else { let _ = t.rows[r].more.insert(c, w); }
+    }
+}
+
+/// Text on its way into lines.
+priv struct Lines { width: f32, count: u64 = 1, cur: f32 = 0.0, gap: f32 = 0.0, widest: f32 = 0.0 }
+
+priv fn Lines.end(mut l: Lines) {
+    if l.cur > l.widest { l.widest = l.cur }
+    l.count += 1
+    l.cur = 0.0
+    l.gap = 0.0
+}
+
+priv fn Lines.word(mut l: Lines, w: f32) {
+    if w <= 0.0 { return }
+    if l.cur > 0.0 && l.cur + l.gap + w > l.width { l.end() }
+    l.cur += l.gap + w
+    l.gap = 0.0
+    // A word longer than a line breaks inside itself.
+    while l.cur > l.width && l.width >= 1.0 {
+        let rest = l.cur - l.width
+        l.cur = l.width
+        l.end()
+        l.cur = rest
+    }
+}
+
+impl ui.engine.TextSystem for Text {
+    fn line(t: Text, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        let size = size_of(font)
+        let row = t.row(font.face, size)
+        let p = at.to_u64()
+        let end = std.num.min<u64>(p + len.to_u64(), bytes.len())
+        let w: f32 = 0.0
+        while p < end {
+            let (c, n) = char_at(bytes, p, end)
+            w += t.width(row, size, c)
+            p += n
+        }
+        // A whole point up, because a box a hair too narrow cuts the last letter.
+        ui.engine.GlyphMetrics { w: std.f32.ceil(w), ..ui.OutlineText {}.line(font, bytes, at, 0) }
+    }
+
+    fn wrap(t: Text, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        let size = size_of(font)
+        let row = t.row(font.face, size)
+        let from = at.to_u64()
+        let end = std.num.min<u64>(from + len.to_u64(), bytes.len())
+        let l = Lines { width }
+        let breaks = ui.SoftBreaks.new()
+        let word: f32 = 0.0
+        let p = from
+        while p < end {
+            let (c, n) = char_at(bytes, p, end)
+            if c == 32 || c == 10 {
+                l.word(word)
+                word = 0.0
+                if c == 32 { l.gap += t.width(row, size, c) } else { l.end() }
+            } else {
+                if breaks.at(bytes.view_of(), from, p, end) { l.word(word); word = 0.0 }
+                word += t.width(row, size, c)
+            }
+            p += n
+        }
+        l.word(word)
+        if l.cur > l.widest { l.widest = l.cur }
+        // Blood keeps the height of several lines to itself, so this asks for as many empty ones.
+        let more = std.num.min<u64>(l.count - 1, t.breaks.len())
+        ui.engine.GlyphMetrics { w: std.f32.ceil(l.widest), ..ui.OutlineText {}.wrap(font, t.breaks, 0, more.to_u32(), 1000.0) }
+    }
+
+    fn empty(_t: Text, font: ui.Font) -> ui.engine.GlyphMetrics { ui.OutlineText {}.empty(font) }
+}

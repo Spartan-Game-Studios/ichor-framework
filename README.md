@@ -1,7 +1,7 @@
 # Ichor
 
 Ichor ports the application layer of [Tauri](https://tauri.app/) to the [Blood](https://blood-lang.org/) language: one app for macOS,
-Windows, Linux, iOS and Android, with a settings file, commands, capabilities, events, plugins and a command line that bundles it.
+Windows, Linux, iOS, Android and the web, with a settings file, commands, capabilities, events, plugins and a command line that bundles it.
 
 In Greek myth, ichor is the golden fluid in the veins of the gods.
 
@@ -29,8 +29,10 @@ cd examples/hello
 | `packages/core` | `ichor`: settings, commands, capabilities, events |
 | `packages/ui` | `ichor.ui`: the gold and blood palette for SerumUI |
 | `packages/ios`, `packages/android` | Run an app inside a phone's host |
+| `packages/native` | `ichor.native`: the desktop window, and requests, fonts and images outside a browser |
+| `packages/web` | Measures text for an app in a page |
 | `packages/cli` | `ichor`, the command line |
-| `examples/hello` | An app with commands, a plugin, events, and a capability that says no |
+| `examples/hello` | An app with commands, a plugin, events, a request, a font, an image, and a capability that says no |
 | `docs` | The website, made with [Bloody](https://bloodydocs.com/) |
 
 ## Status

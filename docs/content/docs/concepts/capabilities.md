@@ -26,8 +26,12 @@ A denial wins over every permission that allows the same command, also from anot
 
 ## Which windows, which platforms
 
-`windows` has the labels of windows, where `*` stands for any run of characters. `platforms` has `macos`, `linux`, `windows`, `ios` or
-`android`. Without it, the capability counts on all of them.
+`windows` has the labels of windows, where `*` stands for any run of characters. `platforms` has `macos`, `linux`, `windows`, `ios`,
+`android` or `web`. Without it, the capability counts on all of them.
+
+## Addresses
+
+`fetch` has the addresses that the windows may [ask for](./requests.md). Without it, they may ask for none.
 
 ## Sets
 

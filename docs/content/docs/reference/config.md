@@ -29,6 +29,8 @@ the settings into `config.gen.blood`.
 | `app.windows[].title` | `Ichor app` | The text in the title bar |
 | `app.windows[].width`, `height` | `800`, `600` | The size on a desktop |
 | `app.capabilities` | none | [Which window may do what](../concepts/capabilities.md) |
+| `app.capabilities[].fetch` | none | [Addresses the windows may fetch](../concepts/requests.md) |
+| `assets.fonts`, `assets.images` | none | [Files with a name](../concepts/assets.md), each `{ "name", "file" }` |
 | `bundle.category` | `public.app-category.developer-tools` | The category on macOS |
 | `bundle.copyright` | empty | The copyright line on macOS |
 | `bundle.icon` | none | An `.icns` file, for macOS |

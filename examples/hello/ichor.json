@@ -3,14 +3,27 @@
   "version": "0.1.0",
   "identifier": "com.ichorframework.hello",
   "build": { "entry": "hello.main" },
+  "assets": {
+    "fonts": [{ "name": "title", "file": "assets/EBGaramond-SemiBold.ttf" }],
+    "images": [{ "name": "drop", "file": "assets/drop.png" }]
+  },
   "app": {
-    "windows": [{ "label": "main", "title": "Ichor Hello", "width": 460, "height": 560 }],
+    "windows": [{ "label": "main", "title": "Ichor Hello", "width": 460, "height": 700 }],
     "capabilities": [
       {
         "identifier": "main",
         "description": "What the main window may do. The vault is left out on purpose.",
         "windows": ["main"],
         "permissions": ["allow-greet", "counter:default"]
+      },
+      {
+        "identifier": "releases",
+        "description": "The addresses that the window may fetch.",
+        "windows": ["main"],
+        "fetch": [
+          "https://api.github.com/repos/anomalyco/blood/releases/latest",
+          "https://avatars.githubusercontent.com/*"
+        ]
       }
     ]
   }

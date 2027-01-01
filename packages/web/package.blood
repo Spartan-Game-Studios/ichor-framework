@@ -1,0 +1,10 @@
+/// `ichor.web`: text as wide as the browser draws it. The CLI makes the exports that use it.
+Package {
+    name: "ichor.web"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+}

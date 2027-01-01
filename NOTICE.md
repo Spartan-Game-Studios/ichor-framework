@@ -6,10 +6,13 @@ Ichor is licensed under MIT or Apache-2.0, at your option.
   Ichor ports the design of its application layer: the settings file, commands, capabilities, events, plugins and command line. Ichor is
   not affiliated with or endorsed by the Tauri project.
 - **[Blood](https://github.com/anomalyco/blood)** (MIT, Copyright (c) 2026 Anomaly). Apps are compiled with it and contain its runtime, and
-  its `ui` and `ui.android` packages. A phone build compiles host files from those packages.
+  its `ui`, `ui.android` and `ui.web` packages. A phone build compiles host files from those packages, and a web build has a changed copy of
+  the JavaScript in `ui.web`.
 - **[SerumUI](https://github.com/rishabhx29/serumui)** (MIT, Copyright (c) 2026 Rishabh Tripathi). Components, taken as a dependency.
 - **The ink storm of [Blood's home page](https://blood-lang.org)** (MIT, Copyright (c) 2026 Anomaly). `docs/public/lander.js`
   has a port of it, from `site/requiem` in Blood's repository. Its license text is below.
+- **[EB Garamond](https://github.com/octaviopardo/EBGaramond12)** (SIL Open Font License 1.1, Copyright 2017 The EB Garamond Project
+  Authors). `examples/hello/assets` has one weight of it, cut down to Latin letters, with the license beside it.
 - **[Bloody](https://bloodydocs.com/)** builds the documentation.
 
 An app made with Ichor contains code of Blood and SerumUI, so ship their license texts with it.
