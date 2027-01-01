@@ -223,8 +223,54 @@ uint64_t blood_ui_image(uint64_t h, uint64_t image, const uint8_t *rgba, uint64_
 "#),
 ]
 
-/// Tells `android.c` of `ichor.native` about the activity.
-const ANDROID_HOST: [(str, str); 2] = [
+/// Tells `android.c` of `ichor.native` about the activity, and the app what the system bars, the
+/// camera and the keyboard cover. Blood's host leaves that out.
+const ANDROID_HOST: [(str, str); 6] = [
     ("    host->activity = activity;\n", "    host->activity = activity;\n    ichor_android_activity(activity);\n"),
     ("BLOOD_ANDROID_EXPORT void ANativeActivity_onCreate(\n", "void ichor_android_activity(ANativeActivity *activity);\n\nBLOOD_ANDROID_EXPORT void ANativeActivity_onCreate(\n"),
+    ("    float                       origin_x_dp;\n", "    ARect                       ichor_free;\n    float                       origin_x_dp;\n"),
+    ("static void blood_android_on_content_rect_changed(ANativeActivity *activity, const ARect *rect) {
+    (void)activity;
+    (void)rect;
+}
+", r#"static void blood_android_on_content_rect_changed(ANativeActivity *activity, const ARect *rect) {
+    BloodAndroidHost *host = blood_android_host(activity);
+    if (host == NULL || host->destroyed) return;
+    blood_android_pin(host);
+    host->ichor_free = *rect;
+    ichor_send_covered(host);
+    (void)blood_android_unpin(host);
+}
+"#),
+    ("static void blood_android_configure_window_pinned(BloodAndroidHost *host, bool force_resize) {
+", r#"static uint32_t ichor_edge(int32_t px, float scale) {
+    float v = px > 0 ? (float)px / scale * 16.0f : 0.0f;
+    return v < 65535.0f ? (uint32_t)v : 65535u;
+}
+
+// EV_COVERED of `ichor.android`. It does nothing until the window has a size, and is sent again then.
+static void ichor_send_covered(BloodAndroidHost *host) {
+    ARect r = host->ichor_free;
+    if (r.right <= r.left || r.bottom <= r.top) return;
+    uint32_t a = ichor_edge(r.left, host->scale) << 16 | ichor_edge(r.top, host->scale);
+    uint32_t b = ichor_edge((int32_t)host->width_px - r.right, host->scale) << 16 | ichor_edge((int32_t)host->height_px - r.bottom, host->scale);
+    (void)blood_android_dispatch_pinned(host, 0x1C01u, 0u, (int32_t)a, (int32_t)b, blood_android_mono_ns(), NULL, 0, true);
+}
+
+static void blood_android_configure_window_pinned(BloodAndroidHost *host, bool force_resize) {
+"#),
+    ("            NULL,
+            0,
+            true);
+    }
+    ANativeWindow_release(win);
+    return;
+", "            NULL,
+            0,
+            true);
+        if (!host->destroyed) ichor_send_covered(host);
+    }
+    ANativeWindow_release(win);
+    return;
+"),
 ]

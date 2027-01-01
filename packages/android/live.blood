@@ -2,15 +2,37 @@ namespace ichor.android
 
 priv const FIELD_BYTES: u32 = 4096
 
+/// The host's own event: what the system bars, the camera and the keyboard cover of the window.
+/// `a` is left and top, `b` right and bottom, each as 16 bits in 1/16 points.
+pub const EV_COVERED: u32 = 0x1C01
+
+/// The app, drawn in the part of the window that nothing covers.
+pub struct Clear<A> {
+    pub app: A
+    pub covered: ui.Insets = ui.Insets.all(0.0)
+}
+
+impl<A: ui.App<Msg>, Msg> ui.App<Msg> for Clear<A> {
+    fn draw(c: Clear<A>, mut v: ui.View<Msg>) {
+        v.col("ichor-clear", ui.Box { w: .Fill, h: .Fill, pad: c.covered }) { mut v => ui.App.draw(c.app, mut v) }
+    }
+    fn on(mut c: Clear<A>, msg: Msg, mut cmds: ui.Cmds<Msg>) { ui.App.on(mut c.app, msg, mut cmds) }
+}
+
+impl<A: ichor.Host<Msg>, Msg> ichor.Host<Msg> for Clear<A> {
+    fn outbox(mut c: Clear<A>) -> ichor.Outbox { ichor.Host.outbox(mut c.app) }
+    fn fetched(c: Clear<A>, move r: ichor.Response) -> Option<Msg> { ichor.Host.fetched(c.app, move r) }
+}
+
 /// One open app: what the exports keep behind their handle.
 pub struct Live<A, Msg> {
-    app: A
+    app: Clear<A>
     surface: ui.android.Surface<Msg>
     priv engine: ichor.native.Engine = ichor.native.Engine.new()
 }
 
 pub fn Live.new<A, Msg>(move app: A) -> Live<A, Msg> {
-    Live<A, Msg> { app: move app, surface: ui.android.Surface.new<Msg>(256, .Dark) }
+    Live<A, Msg> { app: Clear<A> { app: move app }, surface: ui.android.Surface.new<Msg>(256, .Dark) }
 }
 
 /// Takes one event of the host and answers with its request bits.
@@ -27,8 +49,15 @@ pub fn Live.event<A: ui.App<Msg> + ichor.Host<Msg>, Msg: std.Clone>(
     if waiting { asks | ui.android.REQ_WANTS_FRAME } else { asks }
 }
 
+priv fn edge(two: i32, at: u32) -> f32 { ((two.to_u32() >> at) & 0xFFFFu32).to_f32() / 16.0 }
+
 /// The part of `event` that needs no host.
 pub fn Live.input<A: ui.App<Msg>, Msg: std.Clone>(mut l: Live<A, Msg>, ev: ui.engine.HostEvent, text: [u8]) {
+    if ev.kind == EV_COVERED {
+        l.app.covered = ui.Insets { left: edge(ev.a, 16), top: edge(ev.a, 0), right: edge(ev.b, 16), bottom: edge(ev.b, 0) }
+        l.surface.inner.window.invalidate()
+        return
+    }
     if ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_PREEDIT {
         if ev.ime_input(std.text.from_utf8_slice(text) ?? "") is .Some(input) { l.surface.inner.window.input(mut l.app, input) }
         return
