@@ -23,7 +23,7 @@ ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
 ARG RCODESIGN=0.29.0
 ARG RCODESIGN_SHA256=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 RUN set -eu; cd /tmp; \
-    get() { curl -fsSLo "$1" "$2"; echo "$3  $1" | sha256sum -c; }; \
+    get() { curl --retry 5 --retry-all-errors -fsSLo "$1" "$2"; echo "$3  $1" | sha256sum -c; }; \
     get blood.tgz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz" "$BLOOD_SHA256"; \
     get wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip" "$WGPU_SHA256"; \
     get xwin.tgz "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz" "$XWIN_SHA256"; \

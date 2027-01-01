@@ -40,7 +40,7 @@ case "$1" in
         ;;
     android)
         version=17093898
-        curl -fsSLo "$tmp/tools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-${version}_latest.zip"
+        curl --retry 5 --retry-all-errors -fsSLo "$tmp/tools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-${version}_latest.zip"
         echo "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3  $tmp/tools.zip" | sha256sum -c
         unzip -q "$tmp/tools.zip" -d "$tmp"
         sdk() { "$tmp/cmdline-tools/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "$@" > /dev/null; }
