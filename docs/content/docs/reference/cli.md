@@ -23,7 +23,7 @@ Run it in the folder that has `ichor.json`.
 | `linux` | Linux | |
 | `windows` | Windows, macOS, Linux | Outside Windows, [Microsoft's SDK and `lld-link`](../platforms/desktop.md#windows-apps-from-macos-or-linux) |
 | `ios-sim`, `ios` | macOS | Xcode |
-| `android` | Built on macOS so far | Android SDK and NDK, `zip` |
+| `android` | macOS, Linux | Android SDK and NDK, `zip` |
 | `web` | macOS, Linux | A `clang` and `wasm-ld` that make [WebAssembly](../platforms/web.md) |
 
 Without a target, `build` takes the system it runs on.
