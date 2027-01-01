@@ -1,7 +1,7 @@
 /// `ichor.ios`: runs an Ichor app inside `BloodViewController`. The CLI makes the exports that call it.
 Package {
     name: "ichor.ios"
-    version: "0.1.0"
+    version: "0.2.0"
     caps: []
     deps: [
         Dep { name: "ichor" }
