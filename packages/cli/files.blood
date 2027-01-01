@@ -179,6 +179,31 @@ pub fn windows_include(sdk: str) -> str { "$sdk/crt/include;$sdk/sdk/include/ucr
 
 pub fn windows_lib(sdk: str) -> str { "$sdk/crt/lib/x86_64;$sdk/sdk/lib/ucrt/x86_64;$sdk/sdk/lib/um/x86_64" }
 
+priv fn sh_quoted(s: str) -> str { "'${s.replace("'", "'\\''")}'" }
+
+/// A `clang` that links for macOS anywhere: with LLVM's linker, and with `MACOS_VERSION_C`.
+pub fn macos_clang(cc: str, version: str) -> str {
+    "#!/bin/sh
+for a in \"$$@\"; do
+    case \"$$a\" in -c|-E|-S|-M|-MM|-fsyntax-only|-###|--version|-dumpmachine|-print-*) exec ${sh_quoted(cc)} \"$$@\" ;; esac
+done
+exec ${sh_quoted(cc)} -fuse-ld=lld \"$$@\" ${sh_quoted(version)}
+"
+}
+
+/// What `@available` calls. It is in the runtime library of Apple's clang, which Linux has no copy of.
+pub const MACOS_VERSION_C: str = "#include <stdbool.h>
+#include <stdint.h>
+
+struct build_version { uint32_t platform, version; };
+extern bool _availability_version_check(uint32_t count, struct build_version *versions);
+
+int32_t __isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t minor, uint32_t patch) {
+    struct build_version v = {platform, (major & 0xffff) << 16 | (minor & 0xff) << 8 | (patch & 0xff)};
+    return _availability_version_check(1, &v);
+}
+"
+
 pub fn desktop_entry(c: ichor.Config) -> str {
     "[Desktop Entry]\nType=Application\nName=${c.product_name}\nExec=app\nIcon=${c.identifier}\nCategories=Utility;\nTerminal=false\n"
 }

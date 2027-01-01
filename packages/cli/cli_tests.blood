@@ -82,3 +82,9 @@ test "a Windows build elsewhere looks in Microsoft's SDK only" {
         for p in parts { assert p.starts_with("/sdk/") }
     }
 }
+
+test "the clang for macOS runs the real one, whatever its path" {
+    let sh = ichor.cli.macos_clang("/a b/it's", "/t/version.o")
+    assert sh.starts_with("#!/bin/sh\n")
+    assert sh.contains("exec '/a b/it'\\''s' -fuse-ld=lld \"$$@\" '/t/version.o'")
+}

@@ -3,7 +3,7 @@
 #
 # A check whose tools are missing is skipped and named at the end. Everything it prints goes to
 # target/checks/<name>.log, and no window opens. It does not start the phone and Windows
-# apps; CI does that for the iOS Simulator and Windows. On Windows, see the steps in .github/workflows/ci.yml.
+# apps, nor the Mac app on Linux; CI does that for the iOS Simulator and Windows. On Windows, see the steps in .github/workflows/ci.yml.
 #
 # BLOODY=/path/to/bloody says where Bloody is, when it is not on the PATH.
 set -uo pipefail
@@ -76,6 +76,12 @@ linux() {
     local code=0
     xvfb-run -a timeout 8 target/ichor/linux/com.ichorframework.hello/bin/app || code=$?
     test $code = 124
+}
+
+macos_from_linux() {
+    cd examples/hello
+    "$cli" build macos
+    test -s "target/ichor/macos/Ichor Hello.app/Contents/_CodeSignature/CodeResources"
 }
 
 windows() {
@@ -162,6 +168,11 @@ if [ ${#failed[@]} = 0 ]; then
         else skip ios "needs Xcode with the iOS SDK"; fi
     elif has xvfb-run; then run linux linux
     else skip linux "needs xvfb-run"; fi
+
+    if [ "$os" != Darwin ]; then
+        if [ -n "${ICHOR_MACOS_SDK:-}" ] && has rcodesign; then run macos macos_from_linux
+        else skip macos "needs Apple's SDK (set ICHOR_MACOS_SDK) and rcodesign"; fi
+    fi
 
     if [ -n "${ICHOR_WINDOWS_SDK:-}" ]; then run windows windows
     else skip windows "needs Microsoft's SDK (set ICHOR_WINDOWS_SDK)"; fi
