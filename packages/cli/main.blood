@@ -11,7 +11,7 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
   ichor dev              run the app from source
   ichor build [target]   bundle the app into target/ichor/<target>
 
-Targets: macos, linux (each on its own system), windows, ios-sim, ios, android, web.
+Targets: macos, linux, windows, ios-sim, ios, android, web. Some need a certain system.
 Without one, it is the system this runs on. --release builds with optimizations.
 
 Run it in the folder that has ichor.json.
@@ -173,7 +173,8 @@ fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sy
     let out = "target/ichor/$target"
     let made = match target {
         "macos" | "linux" | "windows" => {
-            if target != ichor.desktop_platform() && target != "windows" { stop("$target apps are built on $target")? }
+            let elsewhere = target == "windows" || (target == "macos" && std.os.target() is .Linux)
+            if target != ichor.desktop_platform() && !elsewhere { stop("$target apps are built on $target")? }
             desktop(c, target, out, release)?
         }
         "ios" | "ios-sim" => {
@@ -219,15 +220,21 @@ fn fresh(path: str) needs { std.sys.Fs } fails { Stop } {
 fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     match target {
         "macos" => {
+            let cross: Option<Vec<str>> = if std.os.target() is .MacOs { .None } else { .Some(macos_env()?) }
             let app = "$out/${c.product_name}.app"
             fresh(app)?
             folder("$app/Contents/MacOS")?
             write("$app/Contents/Info.plist", info_plist(c, false, false))?
             if !c.bundle.icon.is_empty() { copy(c.bundle.icon, "$app/Contents/Resources/icon.icns")? }
             assets(c, "$app/Contents/Resources")?
-            blood(c.build.entry, "$app/Contents/MacOS/app", [], release)?
-            // Signed for this computer only. Shipping needs a Developer ID.
-            let _ = run("codesign", ["--force", "--sign", "-", app.clone()])?
+            // Signed without an identity, which is enough for one's own computer. Shipping needs a Developer ID.
+            if cross is .Some(_) {
+                blood_with(c.build.entry, "$app/Contents/MacOS/app", ["--target", "arm64-apple-darwin"], release, cross)?
+                let _ = run("rcodesign", ["sign", app.clone()])?
+            } else {
+                blood(c.build.entry, "$app/Contents/MacOS/app", [], release)?
+                let _ = run("codesign", ["--force", "--sign", "-", app.clone()])?
+            }
             app
         }
         "windows" => {
@@ -411,6 +418,31 @@ fn windows_env() -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { Stop } {
     with_envs([("INCLUDE", windows_include(sdk)), ("LIB", windows_lib(sdk)), ("PATH", path)])
 }
 
+/// What Blood needs to build for macOS on Linux: Apple's SDK, and a `clang` that links with LLVM's
+/// linker for it. Blood lets C code include what is in `include` beside its compiler's `bin`, so the
+/// SDK goes there.
+fn macos_env() -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    let .Some(named) = std.sys.Env.var("ICHOR_MACOS_SDK") else {
+        fail Stop { why: "to build for macOS here, set ICHOR_MACOS_SDK to Apple's SDK; https://ichor-framework.com/docs/platforms/desktop says what it needs" }
+    }
+    if !exists("$named/usr/include/stdio.h") || !exists("$named/System/Library/Frameworks/AppKit.framework") {
+        fail Stop { why: "ICHOR_MACOS_SDK is not Apple's SDK; it should be a folder such as MacOSX15.sdk" }
+    }
+    let _ = run("rcodesign", ["--version"])?
+    let sdk = run("realpath", [named.clone()])?.trim().clone()
+    // Not in `target`: Blood takes no links inside a workspace.
+    let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.cache"
+    let tools = "$cache/ichor/macos"
+    folder("$tools/bin")?
+    let cc = std.sys.Env.var("BLOOD_CC") ?? "clang"
+    write("$tools/version.c", MACOS_VERSION_C)?
+    let _ = run(cc, ["--target=arm64-apple-macosx15.0", "-isysroot", sdk.clone(), "-O2", "-c", "$tools/version.c", "-o", "$tools/version.o"])?
+    write("$tools/bin/clang", macos_clang(cc, "$tools/version.o"))?
+    let _ = run("chmod", ["+x", "$tools/bin/clang"])?
+    let _ = run("ln", ["-sfn", sdk.clone(), "$tools/include"])?
+    with_envs([("SDKROOT", sdk), ("BLOOD_CC", "$tools/bin/clang")])
+}
+
 /// Changes one place of a file of Blood's. When it is not there exactly once, this is another Blood
 /// than Ichor knows, and guessing would make a page that breaks.
 fn patch(text: str, patches: [(str, str)], file: str) -> str fails { Stop } {
@@ -437,15 +469,15 @@ fn web(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, std.
     blood_with(package, "$out/surface.wasm", ["--target", "wasm32-unknown-unknown", "--emit", "cdylib"], release, wasm_env()) catch { Stop { why } => {
         fail Stop { why: "$why\n\nThis needs a clang and a wasm-ld that make WebAssembly. On a Mac: brew install llvm lld, or an Android NDK.\nBLOOD_CC and BLOOD_WASM_LD name others." }
     } }
-    for f in ["abi.js", "trap.js", "editor.js"] { copy("$from/js/$f", "$out/$f")? }
+    // Written and not copied: Blood's cache is private to the person, and a web server has to read these.
+    for f in ["abi.js", "trap.js", "editor.js"] { write("$out/$f", read("$from/js/$f")?)? }
     write("$out/host.js", patch(read("$from/js/host.js")?, HOST_JS, "host.js")?)?
     write("$out/window.js", patch(read("$from/js/window.js")?, WINDOW_JS, "window.js")?)?
     write("$out/render.js", patch(read("$from/js/render.js")?, RENDER_JS, "render.js")?)?
-    copy("$ui/linux/shaders.wgsl.inc", "$out/ui.wgsl")?
+    write("$out/ui.wgsl", read("$ui/linux/shaders.wgsl.inc")?)?
     write("$out/ichor.js", ICHOR_JS.replace("FONTS_OF_THE_APP", web_fonts(c.assets)))?
     assets(c, out)?
     write("$out/index.html", index_html(c))?
-    // Blood's cache is private to the person, but a web server has to read these.
     if !(std.os.target() is .Windows) { let _ = run("chmod", ["-R", "u=rwX,go=rX", out.clone()])?; }
     out.clone()
 }

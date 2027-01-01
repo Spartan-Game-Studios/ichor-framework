@@ -35,34 +35,37 @@ jobs:
           fetch-depth: 0 # for the days pages changed
       - name: Get what Blood's ui package needs, and Chrome
         run: |
-          curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get update -qq
           sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core zip unzip \
             openjdk-17-jre-headless /tmp/chrome.deb
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
-          curl -fsSLo /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
           echo "$WGPU_SHA256  /tmp/wgpu.zip" | sha256sum -c
           sudo unzip -q /tmp/wgpu.zip -d /usr/local && sudo ldconfig
       - name: Get Blood and Bloody
         run: |
-          curl -fsSLo /tmp/blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
           echo "$BLOOD_SHA256  /tmp/blood.tar.gz" | sha256sum -c
           mkdir /tmp/blood && tar -xzf /tmp/blood.tar.gz -C /tmp/blood
           dirname "$(find /tmp/blood -name blood -type f | head -1)" >> "$GITHUB_PATH"
-          curl -fsSLo /tmp/bloody.tar.gz "https://github.com/madster456/bloody/releases/download/v$BLOODY_VERSION/bloody-$BLOODY_VERSION-linux-x64.tar.gz"
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/bloody.tar.gz "https://github.com/madster456/bloody/releases/download/v$BLOODY_VERSION/bloody-$BLOODY_VERSION-linux-x64.tar.gz"
           echo "$BLOODY_SHA256  /tmp/bloody.tar.gz" | sha256sum -c
           tar -xzf /tmp/bloody.tar.gz -C /tmp
           echo "/tmp/bloody-$BLOODY_VERSION-linux-x64" >> "$GITHUB_PATH"
       - name: Get Microsoft's SDK, to build for Windows
         run: |
-          curl -fsSLo /tmp/xwin.tar.gz "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz"
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/xwin.tar.gz "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz"
           echo "$XWIN_SHA256  /tmp/xwin.tar.gz" | sha256sum -c
           mkdir /tmp/xwin && tar -xzf /tmp/xwin.tar.gz -C /tmp/xwin --strip-components=1
-          /tmp/xwin/xwin --accept-license --cache-dir /tmp/xwin-cache splat --output "$ICHOR_WINDOWS_SDK"
+          for n in 1 2 3 4; do # It gives up when one of its many downloads does.
+            /tmp/xwin/xwin --accept-license --cache-dir /tmp/xwin-cache splat --output "/tmp/sdk$n" && break
+          done
+          mv "/tmp/sdk$n" "$ICHOR_WINDOWS_SDK"
       - name: Get the Android SDK, and the key for apps that are not shipped
         run: |
-          curl -fsSLo /tmp/android.zip "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_TOOLS}_latest.zip"
+          curl --retry 5 --retry-all-errors -fsSLo /tmp/android.zip "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_TOOLS}_latest.zip"
           echo "$ANDROID_TOOLS_SHA256  /tmp/android.zip" | sha256sum -c
           unzip -q /tmp/android.zip -d /tmp/android-tools
           sdk="/tmp/android-tools/cmdline-tools/bin/sdkmanager --sdk_root=$ANDROID_HOME"

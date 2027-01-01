@@ -1,0 +1,10 @@
+*
+!workspace.blood
+!*.lock
+!packages
+!examples
+!docker/builder/ichor-sdk
+**/target
+**/gen
+!LICENSE-*
+!NOTICE.md

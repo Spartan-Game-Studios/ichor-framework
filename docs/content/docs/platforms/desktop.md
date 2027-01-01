@@ -3,7 +3,8 @@ title: macOS, Linux and Windows
 description: What ichor build makes on a desktop, and what it needs.
 ---
 
-Each desktop app is built on its own system. A Windows app can also be [built on macOS or Linux](#windows-apps-from-macos-or-linux).
+Each desktop app is built on its own system. A Windows app can also be [built on macOS or Linux](#windows-apps-from-macos-or-linux),
+and a macOS app [on Linux](#macos-apps-from-linux). The [builder image](docker.md) has the tools for both.
 
 | System | `ichor build` makes | Needs |
 |---|---|---|
@@ -32,6 +33,22 @@ ichor build windows
 
 On Linux, take `lld` and `clang` from your distribution. The app is for x86-64. This proves that it builds, so still start it on Windows
 before you ship it.
+
+## macOS apps from Linux
+
+This needs LLVM's `clang` and `ld64.lld` (version 19 or later), [rcodesign](https://github.com/indygreg/apple-platform-rs) to sign the app, and
+Apple's SDK for macOS 15 or later. Apple does not offer that SDK by itself. It is part of Xcode and its command line tools, in
+`/Library/Developer/CommandLineTools/SDKs`.
+
+> [!WARNING]
+> Apple's licence says where you may use its SDK. Read it first, and do not publish the SDK or an image that has it.
+
+```sh
+export ICHOR_MACOS_SDK=~/MacOSX15.4.sdk
+ichor build macos
+```
+
+The app is for Apple silicon and signed without an identity. This proves that it builds, so still start it on a Mac.
 
 ## Before you ship a Windows app
 
