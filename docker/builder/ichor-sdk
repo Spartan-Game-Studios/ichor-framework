@@ -1,0 +1,56 @@
+#!/bin/sh
+# Fetches the SDKs that the builder image may not have in it, into /sdks.
+set -eu
+
+help() {
+    echo "ichor-sdk fetches the SDKs of others into /sdks. Keep that folder in a volume.
+
+  ichor-sdk android --accept-license   Google's SDK and NDK:  https://developer.android.com/studio/terms
+  ichor-sdk windows --accept-license   Microsoft's SDK:       https://go.microsoft.com/fwlink/?LinkId=2086102
+
+--accept-license says that you have read those terms and accept them.
+Apple offers no download. Mount its SDK at /sdks/macos."
+}
+
+case "${1:-help}" in
+    android | windows) ;;
+    help | --help) help; exit 0 ;;
+    *) help >&2; exit 1 ;;
+esac
+if [ "${2:-}" != --accept-license ]; then
+    echo "ichor-sdk: read the terms first, then add --accept-license" >&2
+    help >&2
+    exit 1
+fi
+
+# Beside the SDKs, because xwin cannot move files from one file system to another.
+tmp=$(mktemp -d /sdks/.fetch.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+
+case "$1" in
+    windows)
+        # xwin gives up when one of its many downloads does. What it has is kept for the next try.
+        n=1
+        until xwin --accept-license --cache-dir "$tmp/cache" splat --output "$tmp/sdk$n"; do
+            [ $n -lt 4 ] || { echo "ichor-sdk: xwin failed $n times" >&2; exit 1; }
+            n=$((n + 1))
+        done
+        rm -rf "$ICHOR_WINDOWS_SDK"
+        mv "$tmp/sdk$n" "$ICHOR_WINDOWS_SDK"
+        ;;
+    android)
+        version=17093898
+        curl -fsSLo "$tmp/tools.zip" "https://dl.google.com/android/repository/commandlinetools-linux-${version}_latest.zip"
+        echo "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3  $tmp/tools.zip" | sha256sum -c
+        unzip -q "$tmp/tools.zip" -d "$tmp"
+        sdk() { "$tmp/cmdline-tools/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "$@" > /dev/null; }
+        mkdir -p "$ANDROID_HOME"
+        (yes || true) | sdk --licenses
+        sdk "ndk;29.0.14206865" "build-tools;36.1.0" "platforms;android-36"
+        # The key for apps that are not shipped. It stays with the SDK, so that updates install.
+        [ -f "$ANDROID_HOME/debug.keystore" ] || keytool -genkeypair -keystore "$ANDROID_HOME/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+        ;;
+esac
+echo "The SDK for $1 is in /sdks/$1."

@@ -469,15 +469,15 @@ fn web(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, std.
     blood_with(package, "$out/surface.wasm", ["--target", "wasm32-unknown-unknown", "--emit", "cdylib"], release, wasm_env()) catch { Stop { why } => {
         fail Stop { why: "$why\n\nThis needs a clang and a wasm-ld that make WebAssembly. On a Mac: brew install llvm lld, or an Android NDK.\nBLOOD_CC and BLOOD_WASM_LD name others." }
     } }
-    for f in ["abi.js", "trap.js", "editor.js"] { copy("$from/js/$f", "$out/$f")? }
+    // Written and not copied: Blood's cache is private to the person, and a web server has to read these.
+    for f in ["abi.js", "trap.js", "editor.js"] { write("$out/$f", read("$from/js/$f")?)? }
     write("$out/host.js", patch(read("$from/js/host.js")?, HOST_JS, "host.js")?)?
     write("$out/window.js", patch(read("$from/js/window.js")?, WINDOW_JS, "window.js")?)?
     write("$out/render.js", patch(read("$from/js/render.js")?, RENDER_JS, "render.js")?)?
-    copy("$ui/linux/shaders.wgsl.inc", "$out/ui.wgsl")?
+    write("$out/ui.wgsl", read("$ui/linux/shaders.wgsl.inc")?)?
     write("$out/ichor.js", ICHOR_JS.replace("FONTS_OF_THE_APP", web_fonts(c.assets)))?
     assets(c, out)?
     write("$out/index.html", index_html(c))?
-    // Blood's cache is private to the person, but a web server has to read these.
     if !(std.os.target() is .Windows) { let _ = run("chmod", ["-R", "u=rwX,go=rX", out.clone()])?; }
     out.clone()
 }

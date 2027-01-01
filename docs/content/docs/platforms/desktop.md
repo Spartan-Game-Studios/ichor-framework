@@ -4,7 +4,7 @@ description: What ichor build makes on a desktop, and what it needs.
 ---
 
 Each desktop app is built on its own system. A Windows app can also be [built on macOS or Linux](#windows-apps-from-macos-or-linux),
-and a macOS app [on Linux](#macos-apps-from-linux).
+and a macOS app [on Linux](#macos-apps-from-linux). The [builder image](docker.md) has the tools for both.
 
 | System | `ichor build` makes | Needs |
 |---|---|---|
