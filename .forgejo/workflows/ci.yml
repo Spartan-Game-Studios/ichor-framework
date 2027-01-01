@@ -26,6 +26,9 @@ jobs:
       XWIN: 0.10.0
       XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
       ICHOR_WINDOWS_SDK: /tmp/windows-sdk
+      ANDROID_TOOLS: 17093898
+      ANDROID_TOOLS_SHA256: c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3
+      ANDROID_HOME: /tmp/android-sdk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +38,8 @@ jobs:
           curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get update -qq
           sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
-            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core unzip /tmp/chrome.deb
+            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core zip unzip \
+            openjdk-17-jre-headless /tmp/chrome.deb
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
           curl -fsSLo /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
           echo "$WGPU_SHA256  /tmp/wgpu.zip" | sha256sum -c
@@ -56,6 +60,17 @@ jobs:
           echo "$XWIN_SHA256  /tmp/xwin.tar.gz" | sha256sum -c
           mkdir /tmp/xwin && tar -xzf /tmp/xwin.tar.gz -C /tmp/xwin --strip-components=1
           /tmp/xwin/xwin --accept-license --cache-dir /tmp/xwin-cache splat --output "$ICHOR_WINDOWS_SDK"
+      - name: Get the Android SDK, and the key for apps that are not shipped
+        run: |
+          curl -fsSLo /tmp/android.zip "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_TOOLS}_latest.zip"
+          echo "$ANDROID_TOOLS_SHA256  /tmp/android.zip" | sha256sum -c
+          unzip -q /tmp/android.zip -d /tmp/android-tools
+          sdk="/tmp/android-tools/cmdline-tools/bin/sdkmanager --sdk_root=$ANDROID_HOME"
+          (yes || true) | $sdk --licenses > /dev/null
+          $sdk "ndk;29.0.14206865" "build-tools;36.1.0" "platforms;android-36" > /dev/null
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - run: ./check.sh
       - name: Show the logs
         if: failure()
