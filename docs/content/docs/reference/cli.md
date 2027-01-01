@@ -21,7 +21,7 @@ Run it in the folder that has `ichor.json`.
 |---|---|---|
 | `macos` | macOS | Xcode's command line tools |
 | `linux` | Linux | |
-| `windows` | Windows | |
+| `windows` | Windows, macOS, Linux | Outside Windows, [Microsoft's SDK and `lld-link`](../platforms/desktop.md#windows-apps-from-macos-or-linux) |
 | `ios-sim`, `ios` | macOS | Xcode |
 | `android` | Built on macOS so far | Android SDK and NDK, `zip` |
 | `web` | macOS, Linux | A `clang` and `wasm-ld` that make [WebAssembly](../platforms/web.md) |
@@ -36,4 +36,5 @@ Without a target, `build` takes the system it runs on.
 | `ANDROID_NDK_HOME` | An NDK other than the newest one in the SDK |
 | `JAVA_HOME` | Java 17 for signing. On macOS, Android Studio's own is found |
 | `BLOOD_CC`, `BLOOD_WASM_LD` | The `clang` and `wasm-ld` for WebAssembly |
+| `ICHOR_WINDOWS_SDK` | Microsoft's SDK, as `xwin splat` writes it, to build for Windows on another system |
 | `ICHOR_SOURCE` | A Git address for `ichor new` to take Ichor from, for work on Ichor itself |
