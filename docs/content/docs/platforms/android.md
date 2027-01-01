@@ -18,7 +18,7 @@ with `--release` is not signed: use `apksigner` and your own key.
 
 The app becomes `libapp.so` inside a `NativeActivity`, drawn with Vulkan. There is no Java or Kotlin in it, and no Gradle.
 
-## What is missing
+## System bars, camera and keyboard
 
-Blood's host does not say where the system bars are. After the phone turns, or when the app opens a second time, the top of the window can
-lie under the status bar.
+Ichor draws your app in the part of the window that they leave free, and again when that changes: after the phone turns, or when the
+keyboard opens. What is behind the bars stays black.

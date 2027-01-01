@@ -35,16 +35,27 @@ fn opened() -> ichor.android.Live<Form, Msg> {
 test "text goes only to a field that has the focus" {
     let l = opened()
     send(mut l, ui.engine.EV_COMMIT, "lost")
-    assert l.app.text == ""
+    assert l.app.app.text == ""
     assert !l.editing()
 }
 
 test "Android's text is added to the field" {
     let l = opened()
-    l.surface.inner.window.input(mut l.app, .Focus { id: ui.key("root").child("text") })
+    l.surface.inner.window.input(mut l.app, .Focus { id: ui.key("ichor-clear").child("root").child("text") })
     step(mut l)
     assert l.editing()
     send(mut l, ui.engine.EV_COMMIT, "A")
     send(mut l, ui.engine.EV_COMMIT, "da")
-    assert l.app.text == "Ada"
+    assert l.app.app.text == "Ada"
+}
+
+test "the app keeps clear of what the system covers" {
+    let l = opened()
+    let id = ui.key("ichor-clear").child("root")
+    // 24 points at the top, 10 at the left, 40 at the bottom.
+    l.input(ui.engine.HostEvent { kind: ichor.android.EV_COVERED, mods: 0, a: (10 * 16) << 16 | (24 * 16), b: 40 * 16, t_ns: 0 }, [])
+    step(mut l)
+    let .Some(r) = l.surface.inner.window.rect_of(id) else { assert false; return }
+    assert r.x == 10.0 && r.y == 24.0
+    assert r.w == 290.0 && r.h == 136.0
 }
