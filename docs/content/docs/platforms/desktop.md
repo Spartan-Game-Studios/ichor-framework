@@ -3,7 +3,7 @@ title: macOS, Linux and Windows
 description: What ichor build makes on a desktop, and what it needs.
 ---
 
-Each desktop app is built on its own system.
+Each desktop app is built on its own system. A Windows app can also be [built on macOS or Linux](#windows-apps-from-macos-or-linux).
 
 | System | `ichor build` makes | Needs |
 |---|---|---|
@@ -16,3 +16,23 @@ Each desktop app is built on its own system.
 > [!NOTE]
 > To give a macOS app to others, sign it with a Developer ID and have Apple notarize it. Ichor does neither.
 > [Status](../status.md) says what has been tested on Linux and Windows.
+
+## Windows apps from macOS or Linux
+
+This needs LLVM's `clang` and `lld-link`, and Microsoft's headers and libraries. [xwin](https://github.com/Jake-Shadle/xwin) fetches those from
+Microsoft, about 80 MB. Its `--accept-license` says that you accept
+[Microsoft's terms](https://go.microsoft.com/fwlink/?LinkId=2086102), so read them first.
+
+```sh
+brew install lld xwin
+xwin --accept-license splat --output ~/windows-sdk
+export ICHOR_WINDOWS_SDK=~/windows-sdk
+ichor build windows
+```
+
+On Linux, take `lld` and `clang` from your distribution. The app is for x86-64. This proves that it builds, so still start it on Windows
+before you ship it.
+
+## Before you ship a Windows app
+
+It needs Microsoft's Visual C++ runtime, `VCRUNTIME140.dll`, which not every computer has. Ichor does not bring it along.

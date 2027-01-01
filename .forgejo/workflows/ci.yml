@@ -1,0 +1,75 @@
+# The checks on our own machines, through Forgejo. Forgejo reads this folder and not .github.
+#
+# Only for pushes, never for pull requests: the Mac runs jobs outside a container, so whoever can
+# start one can do there what the runner's account can.
+name: ci
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  BLOOD: 0.0.28
+  BLOODY_VERSION: 0.3.2
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+    env:
+      BLOOD_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+      BLOODY_SHA256: e8ee56607049bf48bf3a49a1379af4e756d2dda7494cc89405b24c4eacb3d2a8
+      WGPU: 29.0.1.1
+      WGPU_SHA256: 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
+      XWIN: 0.10.0
+      XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+      ICHOR_WINDOWS_SDK: /tmp/windows-sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # for the days pages changed
+      - name: Get what Blood's ui package needs, and Chrome
+        run: |
+          curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
+            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core unzip /tmp/chrome.deb
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+          curl -fsSLo /tmp/wgpu.zip "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
+          echo "$WGPU_SHA256  /tmp/wgpu.zip" | sha256sum -c
+          sudo unzip -q /tmp/wgpu.zip -d /usr/local && sudo ldconfig
+      - name: Get Blood and Bloody
+        run: |
+          curl -fsSLo /tmp/blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  /tmp/blood.tar.gz" | sha256sum -c
+          mkdir /tmp/blood && tar -xzf /tmp/blood.tar.gz -C /tmp/blood
+          dirname "$(find /tmp/blood -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          curl -fsSLo /tmp/bloody.tar.gz "https://github.com/madster456/bloody/releases/download/v$BLOODY_VERSION/bloody-$BLOODY_VERSION-linux-x64.tar.gz"
+          echo "$BLOODY_SHA256  /tmp/bloody.tar.gz" | sha256sum -c
+          tar -xzf /tmp/bloody.tar.gz -C /tmp
+          echo "/tmp/bloody-$BLOODY_VERSION-linux-x64" >> "$GITHUB_PATH"
+      - name: Get Microsoft's SDK, to build for Windows
+        run: |
+          curl -fsSLo /tmp/xwin.tar.gz "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz"
+          echo "$XWIN_SHA256  /tmp/xwin.tar.gz" | sha256sum -c
+          mkdir /tmp/xwin && tar -xzf /tmp/xwin.tar.gz -C /tmp/xwin --strip-components=1
+          /tmp/xwin/xwin --accept-license --cache-dir /tmp/xwin-cache splat --output "$ICHOR_WINDOWS_SDK"
+      - run: ./check.sh
+      - name: Show the logs
+        if: failure()
+        run: tail -n 60 target/checks/*.log
+
+  mac:
+    # Runs on the Mac itself and uses its Blood, Xcode and Android SDK. Only when somebody starts it
+    # by hand, because no Mac is registered yet and the job would wait for one.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: PATH="$HOME/.blood/bin:$PATH" ./check.sh
+      - name: Start the example in the iOS Simulator
+        working-directory: examples/hello
+        run: ../../.forgejo/ios-start.sh

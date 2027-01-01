@@ -74,3 +74,11 @@ test "a title cannot break out of the page" {
     assert !ichor.cli.index_html(c).contains("<script>\"")
     assert ichor.cli.index_html(c).contains("<title>&lt;/title&gt;&lt;script&gt;&quot;&apos;</title>")
 }
+
+test "a Windows build elsewhere looks in Microsoft's SDK only" {
+    for list in [ichor.cli.windows_include("/sdk"), ichor.cli.windows_lib("/sdk")] {
+        let parts = list.split(";")
+        assert parts.len() >= 3
+        for p in parts { assert p.starts_with("/sdk/") }
+    }
+}

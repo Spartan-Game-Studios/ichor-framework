@@ -11,7 +11,7 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
   ichor dev              run the app from source
   ichor build [target]   bundle the app into target/ichor/<target>
 
-Targets: macos, linux, windows (each on its own system), ios-sim, ios, android, web.
+Targets: macos, linux (each on its own system), windows, ios-sim, ios, android, web.
 Without one, it is the system this runs on. --release builds with optimizations.
 
 Run it in the folder that has ichor.json.
@@ -173,7 +173,7 @@ fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sy
     let out = "target/ichor/$target"
     let made = match target {
         "macos" | "linux" | "windows" => {
-            if target != ichor.desktop_platform() { stop("$target apps are built on $target")? }
+            if target != ichor.desktop_platform() && target != "windows" { stop("$target apps are built on $target")? }
             desktop(c, target, out, release)?
         }
         "ios" | "ios-sim" => {
@@ -216,7 +216,7 @@ fn fresh(path: str) needs { std.sys.Fs } fails { Stop } {
     folder(path)?
 }
 
-fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
     match target {
         "macos" => {
             let app = "$out/${c.product_name}.app"
@@ -234,7 +234,8 @@ fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs {
             fresh(out)?
             assets(c, out)?
             let exe = "$out/${c.product_name}.exe"
-            blood(c.build.entry, exe, [], release)?
+            if std.os.target() is .Windows { blood(c.build.entry, exe, [], release)? }
+            else { blood_with(c.build.entry, exe, ["--target", "x86_64-pc-windows-msvc"], release, .Some(windows_env()?))? }
             exe
         }
         _ => {
@@ -392,6 +393,22 @@ fn wasm_env() -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Env } {
     }
     for (cc, ld) in pairs { if exists(cc) && exists(ld) { return .Some(with_envs([("BLOOD_CC", cc.clone()), ("BLOOD_WASM_LD", ld.clone())])) } }
     .None
+}
+
+/// What Blood needs to build for Windows on another system: Microsoft's headers and libraries, and
+/// LLVM's linker. Homebrew keeps that one off the PATH.
+fn windows_env() -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { Stop } {
+    let .Some(sdk) = std.sys.Env.var("ICHOR_WINDOWS_SDK") else {
+        fail Stop { why: "to build for Windows here, set ICHOR_WINDOWS_SDK to Microsoft's SDK; https://ichor-framework.com/docs/platforms/desktop says how to get it" }
+    }
+    for part in ["crt/include", "sdk/include/um", "crt/lib/x86_64", "sdk/lib/um/x86_64"] {
+        if !exists("$sdk/$part") { fail Stop { why: "ICHOR_WINDOWS_SDK has no $part; it should be the folder that `xwin splat` writes" } }
+    }
+    let path = std.sys.Env.var("PATH") ?? ""
+    for brew in ["/usr/local/opt", "/opt/homebrew/opt"] {
+        for dir in ["$brew/lld/bin", "$brew/llvm/bin"] { if exists(dir) { path = "$dir:$path" } }
+    }
+    with_envs([("INCLUDE", windows_include(sdk)), ("LIB", windows_lib(sdk)), ("PATH", path)])
 }
 
 /// Changes one place of a file of Blood's. When it is not there exactly once, this is another Blood
