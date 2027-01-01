@@ -3,7 +3,7 @@ title: Status
 description: What has been tested, on which platform, and what has not.
 ---
 
-Ichor is 0.2, on a language that is itself before its first stable release. Expect both to change.
+Ichor is 0.3, on a language that is itself before its first stable release. Expect both to change.
 
 | Platform | Builds | Run and used | How |
 |---|---|---|---|

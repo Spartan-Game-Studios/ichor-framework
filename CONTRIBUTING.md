@@ -30,7 +30,7 @@ python3 server.py &
 clang -std=c23 -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -o /tmp/check && /tmp/check
 ```
 
-To try `ichor new` with your own changes, commit them, tag the commit `v0.2.0` in a scratch clone, and set `ICHOR_SOURCE` to its path.
+To try `ichor new` with your own changes, commit them, tag the commit `v0.3.0` in a scratch clone, and set `ICHOR_SOURCE` to its path.
 
 ## The docs
 
