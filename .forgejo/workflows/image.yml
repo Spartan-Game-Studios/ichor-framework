@@ -8,65 +8,30 @@ on:
     tags: ['v*']
     paths:
       - docker/builder/**
+      - .forgejo/image.sh
       - .forgejo/workflows/image.yml
-
-env:
-  IMAGE: docker.io/archdruid/ichor-builder
-  IMAGE_USER: archdruid
 
 jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ghcr.io/catthehacker/ubuntu:act-24.04
-    env:
-      # Buildah needs no Docker, so the job gets no say over the server's.
-      BUILDAH_ISOLATION: chroot
-      STORAGE_DRIVER: vfs
+      image: gcr.io/kaniko-project/executor:v1.24.0-debug@sha256:2562c4fe551399514277ffff7dcca9a3b1628c4ea38cb017d7286dc6ea52f4cd
+    defaults:
+      run:
+        shell: sh
     steps:
-      - uses: actions/checkout@v4
-      - name: Check that the tag is the version
-        run: |
-          version=$(sed -nE 's/^const VERSION: str = "(.*)"$/\1/p' packages/cli/main.blood)
-          test -n "$version"
-          case "$GITHUB_REF" in
-            refs/tags/*) test "$GITHUB_REF" = "refs/tags/v$version" || { echo "$GITHUB_REF is not v$version"; exit 1; };;
-          esac
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Get Buildah
-        run: |
-          id; grep -E 'CapEff|Seccomp' /proc/self/status; df -h / | tail -1
-          sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends buildah
-          echo 'unqualified-search-registries = ["docker.io"]' | sudo tee /etc/containers/registries.conf > /dev/null
-      - name: Build the image
-        run: |
-          sudo --preserve-env=BUILDAH_ISOLATION,STORAGE_DRIVER buildah build -f docker/builder/Dockerfile \
-            --ignorefile docker/builder/Dockerfile.dockerignore \
-            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            -t ichor-builder .
-      - name: Make an app in it, and look for SDKs that may not be passed on
-        run: |
-          # The tag may not be on GitHub yet, so the new app gets Ichor from a copy.
-          git clone -q . /tmp/ichor-src
-          git -C /tmp/ichor-src -c user.name=ci -c user.email=ci@example.invalid tag -f "v$VERSION"
-          b="sudo --preserve-env=BUILDAH_ISOLATION,STORAGE_DRIVER buildah"
-          c=$($b from ichor-builder)
-          $b copy -q "$c" /tmp/ichor-src /ichor-src
-          $b run --user 1000:1000 --env ICHOR_SOURCE=/ichor-src --env BLOOD_PKG_ALLOW_LOCAL=1 "$c" -- \
-            sh -ec 'ichor new trial; cd trial; blood pkg lock; ichor build linux; ichor build web; test -s target/ichor/web/surface.wasm'
-          found=$($b run "$c" -- find / -xdev \( -name '*.tbd' -o -name 'MacOSX*.sdk' -o -name android.jar -o -iname 'kernel32*.lib' -o -iname windows.h \))
-          test -z "$found" || { echo "these may not be in the image: $found"; exit 1; }
-          $b rm "$c" > /dev/null
+      # Not actions/checkout, which needs Node.
+      - name: Get the files
+        run: wget -qO- "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" | tar -xzf - --strip-components=1
+      - name: Build the image, and make an app in it
+        run: /busybox/sh .forgejo/image.sh build && /busybox/sh .forgejo/image.sh try
       - name: Publish it
         if: startsWith(github.ref, 'refs/tags/v')
+        run: /busybox/sh .forgejo/image.sh publish
         env:
+          IMAGE: index.docker.io/archdruid/ichor-builder
+          IMAGE_USER: archdruid
+          CRANE: 0.22.1
+          CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
           TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          test -n "$TOKEN" || { echo "the secret DOCKERHUB_TOKEN is not set"; exit 1; }
-          b="sudo --preserve-env=BUILDAH_ISOLATION,STORAGE_DRIVER buildah"
-          trap '$b logout docker.io > /dev/null' EXIT
-          printf %s "$TOKEN" | $b login -u "$IMAGE_USER" --password-stdin docker.io
-          $b push --retry 5 ichor-builder "$IMAGE:$VERSION"
-          case "$VERSION" in *-*) ;; *) $b push --retry 5 ichor-builder "$IMAGE:latest";; esac
