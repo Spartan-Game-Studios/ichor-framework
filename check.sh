@@ -2,8 +2,8 @@
 # Runs every check that this computer can run: ./check.sh
 #
 # A check whose tools are missing is skipped and named at the end. Everything it prints goes to
-# target/checks/<name>.log, and no window opens. It does not start the phone apps; CI does that
-# for the iOS Simulator. On Windows, see the steps in .github/workflows/ci.yml.
+# target/checks/<name>.log, and no window opens. It does not start the phone and Windows
+# apps; CI does that for the iOS Simulator and Windows. On Windows, see the steps in .github/workflows/ci.yml.
 #
 # BLOODY=/path/to/bloody says where Bloody is, when it is not on the PATH.
 set -uo pipefail
@@ -76,6 +76,12 @@ linux() {
     local code=0
     xvfb-run -a timeout 8 target/ichor/linux/com.ichorframework.hello/bin/app || code=$?
     test $code = 124
+}
+
+windows() {
+    cd examples/hello
+    "$cli" build windows
+    test -s "target/ichor/windows/Ichor Hello.exe"
 }
 
 ios() { cd examples/hello && "$cli" build ios-sim; }
@@ -156,6 +162,9 @@ if [ ${#failed[@]} = 0 ]; then
         else skip ios "needs Xcode with the iOS SDK"; fi
     elif has xvfb-run; then run linux linux
     else skip linux "needs xvfb-run"; fi
+
+    if [ -n "${ICHOR_WINDOWS_SDK:-}" ]; then run windows windows
+    else skip windows "needs Microsoft's SDK (set ICHOR_WINDOWS_SDK)"; fi
 
     if [ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ] && [ ! -d "$HOME/Library/Android/sdk" ]; then
         skip android "needs the Android SDK (set ANDROID_HOME)"

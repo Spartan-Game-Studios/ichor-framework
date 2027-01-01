@@ -129,6 +129,22 @@ jobs:
           google-chrome --headless --no-sandbox --window-size=460,700 --virtual-time-budget=10000 --screenshot=web.png http://127.0.0.1:4419/
           kill $pid
           python3 ../../packages/web/check.py google-chrome target/ichor/web 'Open the vault'
+      - name: Build the example for Windows
+        working-directory: examples/hello
+        env:
+          XWIN: 0.10.0
+          XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+          ICHOR_WINDOWS_SDK: ${{ runner.temp }}/windows-sdk
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/xwin.tar.gz" "https://github.com/Jake-Shadle/xwin/releases/download/$XWIN/xwin-$XWIN-x86_64-unknown-linux-musl.tar.gz"
+          echo "$XWIN_SHA256  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/xwin.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
+          "$RUNNER_TEMP/xwin" --accept-license --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$ICHOR_WINDOWS_SDK"
+          ../../target/ichor-cli build windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-from-linux
+          path: examples/hello/target/ichor/windows
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -170,6 +186,21 @@ jobs:
           ..\..\target\ichor-cli.exe build windows
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $app = Start-Process "target\ichor\windows\Ichor Hello.exe" -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
+          Stop-Process $app
+
+  # Linux can build this app but not show that it runs.
+  windows-from-linux:
+    needs: linux
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-from-linux
+      - name: Start the app that Linux built
+        run: |
+          $app = Start-Process ".\Ichor Hello.exe" -PassThru
           Start-Sleep 8
           if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
           Stop-Process $app
