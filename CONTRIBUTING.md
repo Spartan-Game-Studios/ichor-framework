@@ -44,6 +44,16 @@ bloody check --strict
 
 `./check.sh` checks the docs too when `bloody` is on your `PATH`, or when `BLOODY` says where it is.
 
+## Releases
+
+For those who can push to the main repository:
+
+1. Set the version in `packages/*/package.blood`, `packages/cli/main.blood` and this file, and the one on [the status page](docs/content/docs/status.md). Update the tag of the image on [its page](docs/content/docs/platforms/docker.md).
+2. Push `main`, and wait until its checks pass.
+3. Tag that commit, `git tag -a v0.4.0 -m "Ichor 0.4.0"`, and push the tag.
+
+The tag starts [a workflow](.forgejo/workflows/image.yml) that builds the builder image, makes an app in it, and publishes it on Docker Hub under the version and as `latest`. A version with a dash, such as `0.4.0-rc1`, leaves `latest` alone. Without the secret `DOCKERHUB_TOKEN` the last step fails and nothing is published. A push that changes the image or the workflow does all of this but the publishing.
+
 ## What a change needs
 
 - A test for what it changes. A platform fix also needs a word on which device or emulator you ran it.
