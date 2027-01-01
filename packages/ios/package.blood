@@ -1,9 +1,11 @@
 /// `ichor.ios`: runs an Ichor app inside `BloodViewController`. The CLI makes the exports that call it.
 Package {
     name: "ichor.ios"
-    version: "0.1.0"
+    version: "0.2.0"
     caps: []
     deps: [
+        Dep { name: "ichor" }
+        Dep { name: "ichor.native", allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
     ]

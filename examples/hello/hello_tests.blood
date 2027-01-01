@@ -45,3 +45,22 @@ test "the state of an app can live behind a phone's handle" {
     let .Ok(h) = std.hot.try_box_new<hello.Model>(hello.start("ios")?) else { assert false; return }
     assert std.hot.try_box_drop<hello.Model>(h)
 }
+
+test "only the address in the settings goes out, and the answer comes back as a message" {
+    let m = hello.start("web")?
+    send(mut m, .Ask("https://example.com/"))
+    assert m.fetched == "window main does not have the permission fetch https://example.com/"
+    assert ichor.Host.outbox(mut m).requests.is_empty()
+    press(mut m, ["fetch", "ask", "release"])
+    let sent = ichor.Host.outbox(mut m).requests
+    assert sent.len() == 1
+    let .Some(answer) = ichor.Host.fetched(m, ichor.Response { id: sent[0].id, status: 200, body: std.bytes.of_str("{\"tag_name\":\"v9\",\"author\":{\"avatar_url\":\"https://avatars.githubusercontent.com/u/1\"}}") }) else { assert false; return }
+    send(mut m, answer)
+    assert m.fetched == "The latest Blood is v9."
+    let picture = ichor.Host.outbox(mut m).requests
+    assert picture.len() == 1 && picture[0].request.url == "https://avatars.githubusercontent.com/u/1"
+    send(mut m, .Answer(ichor.Response { id: picture[0].id, status: 200, body: [255, 216, 255] }))
+    assert m.avatar == 2 && ichor.Host.outbox(mut m).images.len() == 1
+    send(mut m, .Answer(ichor.Response { id: 9, status: 403 }))
+    assert m.fetched == "The server said 403."
+}

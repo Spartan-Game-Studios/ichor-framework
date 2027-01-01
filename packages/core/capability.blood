@@ -12,8 +12,10 @@ pub struct Capability {
     /// Labels of windows. `*` stands for any run of characters, as in `settings-*`.
     windows: Vec<str> = []
     permissions: Vec<str> = []
-    /// `macos`, `linux`, `windows`, `ios` or `android`. Empty means all of them.
+    /// `macos`, `linux`, `windows`, `ios`, `android` or `web`. Empty means all of them.
     platforms: Vec<str> = []
+    /// Addresses these windows may fetch, such as `https://api.example.com/*`. See `may_fetch`.
+    fetch: Vec<str> = []
 }
 
 /// A name for several permissions, such as `notes:default`.

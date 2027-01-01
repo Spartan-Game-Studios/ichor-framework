@@ -24,6 +24,7 @@ Run it in the folder that has `ichor.json`.
 | `windows` | Windows | |
 | `ios-sim`, `ios` | macOS | Xcode |
 | `android` | Built on macOS so far | Android SDK and NDK, `zip` |
+| `web` | macOS, Linux | A `clang` and `wasm-ld` that make [WebAssembly](../platforms/web.md) |
 
 Without a target, `build` takes the system it runs on.
 
@@ -34,4 +35,5 @@ Without a target, `build` takes the system it runs on.
 | `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Where the Android SDK is |
 | `ANDROID_NDK_HOME` | An NDK other than the newest one in the SDK |
 | `JAVA_HOME` | Java 17 for signing. On macOS, Android Studio's own is found |
+| `BLOOD_CC`, `BLOOD_WASM_LD` | The `clang` and `wasm-ld` for WebAssembly |
 | `ICHOR_SOURCE` | A Git address for `ichor new` to take Ichor from, for work on Ichor itself |

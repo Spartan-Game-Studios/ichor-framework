@@ -1,0 +1,8 @@
+namespace ichor.native.tests
+
+test "headers become lines and come back" {
+    let h = [ichor.Header { name: "Accept", value: "a/b" }, ichor.Header { name: "X", value: "" }, ichor.Header { name: "T", value: "a: b" }]
+    assert ichor.native.header_lines(h) == "Accept: a/b\nX: \nT: a: b\n"
+    assert ichor.native.parse_headers(ichor.native.header_lines(h)) == h
+    assert ichor.native.parse_headers("no colon\n\n").is_empty()
+}

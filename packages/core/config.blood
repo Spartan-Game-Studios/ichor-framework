@@ -46,6 +46,7 @@ pub struct Config {
     app: AppConfig = AppConfig {}
     build: BuildConfig = BuildConfig {}
     bundle: BundleConfig = BundleConfig {}
+    assets: AssetsConfig = AssetsConfig {}
 }
 
 /// Reads and checks the text of an `ichor.json`.
@@ -73,6 +74,12 @@ pub fn Config.check(c: Config) fails { Error } {
         if w.label.is_empty() { fail Error.Invalid { field: "app.windows.label", reason: "must not be empty" } }
         if !seen.insert(w.label.clone()) { fail Error.Invalid { field: "app.windows.label", reason: "${w.label} is used twice" } }
         if !(w.width >= 1.0) || !(w.height >= 1.0) { fail Error.Invalid { field: "app.windows", reason: "${w.label} needs a width and height of at least 1" } }
+    }
+    c.assets.check()?
+    for k in c.app.capabilities {
+        for p in k.fetch {
+            if !good_pattern(p) { fail Error.Invalid { field: "app.capabilities.fetch", reason: "$p must be https://host/path, http://host/path or /path" } }
+        }
     }
 }
 
@@ -111,4 +118,13 @@ pub fn Config.version_code(c: Config) -> u64 {
 pub fn Config.window(c: Config, label: str) -> Option<WindowConfig> {
     for w in c.app.windows { if w.label == label { return .Some(w.clone()) } }
     .None
+}
+
+/// The addresses that a window may fetch on `platform`.
+pub fn Config.fetches(c: Config, platform: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for k in c.app.capabilities {
+        if k.platforms.is_empty() || k.platforms.contains(platform) { for p in k.fetch { all.push(p.clone()) } }
+    }
+    all
 }

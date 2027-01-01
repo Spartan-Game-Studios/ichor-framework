@@ -33,6 +33,14 @@ jobs:
       - run: blood check .
       - run: blood test
       - run: blood build ichor.cli.main -o target/ichor-cli
+      - name: Requests
+        working-directory: packages/native/check
+        run: |
+          clang -std=c23 -Wall -Wextra -Werror -fobjc-arc -fsanitize=address,undefined ../host/apple.m -x c check.c -framework Foundation -o "$RUNNER_TEMP/check"
+          python3 server.py & pid=$!
+          sleep 2
+          "$RUNNER_TEMP/check" https://blood-lang.org/
+          kill $pid
       - name: The settings are in step
         working-directory: examples/hello
         run: ../../target/ichor-cli sync && git diff --exit-code
@@ -79,8 +87,8 @@ jobs:
       - name: Get what Blood's ui package needs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends clang-19 lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
-            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev mesa-vulkan-drivers xvfb imagemagick fonts-dejavu-core
+          sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
+            libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb imagemagick fonts-dejavu-core
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
           curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
           echo "$WGPU_SHA256  $RUNNER_TEMP/wgpu.zip" | sha256sum -c
@@ -94,6 +102,14 @@ jobs:
       - run: blood check .
       - run: blood test
       - run: blood build ichor.cli.main -o target/ichor-cli
+      - name: Requests
+        working-directory: packages/native/check
+        run: |
+          clang-19 -std=c23 -Wall -Wextra -Werror -fsanitize=address,undefined ../host/linux.c check.c -lpthread -ldl -o "$RUNNER_TEMP/check"
+          python3 server.py & pid=$!
+          sleep 2
+          "$RUNNER_TEMP/check" https://blood-lang.org/
+          kill $pid
       - name: Build and start the example
         working-directory: examples/hello
         run: |
@@ -104,11 +120,22 @@ jobs:
           sleep 8
           import -window root linux.png
           kill $pid
+      - name: Build the example for the web and open it
+        working-directory: examples/hello
+        run: |
+          ../../target/ichor-cli build web --release
+          python3 -m http.server 4419 --bind 127.0.0.1 -d target/ichor/web & pid=$!
+          sleep 2
+          google-chrome --headless --no-sandbox --window-size=460,700 --virtual-time-budget=10000 --screenshot=web.png http://127.0.0.1:4419/
+          kill $pid
+          python3 ../../packages/web/check.py google-chrome target/ichor/web 'Open the vault'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linux
-          path: examples/hello/linux.png
+          path: |
+            examples/hello/linux.png
+            examples/hello/web.png
 
   windows:
     runs-on: windows-2025
@@ -126,6 +153,17 @@ jobs:
       - run: blood check .
       - run: blood test
       - run: blood build ichor.cli.main -o target/ichor-cli.exe
+      - name: Requests
+        working-directory: packages/native/check
+        run: |
+          clang -std=c23 -D_CRT_SECURE_NO_WARNINGS -DWIN32_LEAN_AND_MEAN -DUNICODE -D_UNICODE ../host/windows.c check.c -lwinhttp -luser32 -o "$env:RUNNER_TEMP\check.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $server = Start-Process python -ArgumentList "server.py" -PassThru
+          Start-Sleep 3
+          & "$env:RUNNER_TEMP\check.exe" https://blood-lang.org/
+          $code = $LASTEXITCODE
+          Stop-Process $server
+          exit $code
       - name: Build and start the example
         working-directory: examples/hello
         run: |

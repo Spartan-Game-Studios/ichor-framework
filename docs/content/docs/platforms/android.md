@@ -17,3 +17,8 @@ with `--release` is not signed: use `apksigner` and your own key.
 ## How it works
 
 The app becomes `libapp.so` inside a `NativeActivity`, drawn with Vulkan. There is no Java or Kotlin in it, and no Gradle.
+
+## What is missing
+
+Blood's host does not say where the system bars are. After the phone turns, or when the app opens a second time, the top of the window can
+lie under the status bar.

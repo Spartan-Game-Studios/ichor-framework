@@ -42,5 +42,35 @@ test "the entry has to be a main" {
 test "a phone host takes Ichor from where the app takes it" {
     let own = "Dep { name: \"ichor.ios\", source: .Git { url: \"u\", tag: \"t\" } }"
     assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } $own Dep { name: \"ui\" } ]", "ichor.ios") == own
-    assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } ]", "ichor.ios") == "Dep { name: \"ichor.ios\" }"
+    assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } ]", "ichor.ios") == "Dep { name: \"ichor.ios\", allow_ffi: true }"
+    assert ichor.cli.dep_line("deps: [ Dep { name: \"ichor\" } ]", "ichor") == "Dep { name: \"ichor\" }"
+}
+
+test "a page gets the fonts of the settings" {
+    let c = config("notes")?
+    assert ichor.cli.web_fonts(c.assets) == "[]"
+    c.assets.fonts = [ichor.Asset { name: "title", file: "assets/a.ttf" }, ichor.Asset { name: "code", file: "assets/b.otf" }]
+    assert ichor.cli.web_fonts(c.assets) == "[[16, 'assets/a.ttf'], [17, 'assets/b.otf']]"
+}
+
+test "a phone asks for the network and for plain http only when the settings do" {
+    let c = config("notes")?
+    assert !ichor.cli.android_manifest(c).contains("INTERNET")
+    assert !ichor.cli.info_plist(c, true, true).contains("NSAppTransportSecurity")
+    c.app.capabilities[0].fetch = ["https://a.com/*"]
+    assert ichor.cli.android_manifest(c).contains("INTERNET") && !ichor.cli.android_manifest(c).contains("Cleartext")
+    assert !ichor.cli.info_plist(c, true, true).contains("NSAppTransportSecurity")
+    c.app.capabilities[0].fetch = ["http://a.com:80/*", "http://*.b.com/x"]
+    assert ichor.cli.android_manifest(c).contains("usesCleartextTraffic")
+    let plist = ichor.cli.info_plist(c, true, true)
+    assert plist.contains("<key>a.com</key>") && plist.contains("<key>b.com</key>") && !plist.contains("Arbitrary")
+    c.app.capabilities[0].platforms = ["web"]
+    assert !ichor.cli.android_manifest(c).contains("INTERNET")
+}
+
+test "a title cannot break out of the page" {
+    let c = config("notes")?
+    c.app.windows[0].title = "</title><script>\"'"
+    assert !ichor.cli.index_html(c).contains("<script>\"")
+    assert ichor.cli.index_html(c).contains("<title>&lt;/title&gt;&lt;script&gt;&quot;&apos;</title>")
 }

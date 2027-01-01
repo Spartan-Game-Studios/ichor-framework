@@ -1,0 +1,371 @@
+/// The files of a browser build. Blood's own host draws the page; the patches give it what it
+/// lacks: JavaScript's `fetch`, fonts, images, text as wide as the browser draws it, and text in several
+/// lines.
+namespace ichor.cli
+
+pub fn web_manifest(ns: str, package: str) -> str {
+    "// Made by `ichor build`. Do not edit.
+Package {
+    name: \"${host_package(ns, "web")}\"
+    deps: [
+        Dep { name: \"$ns\" }
+        ${dep_line(package, "ichor")}
+        ${dep_line(package, "ichor.web")}
+        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
+        Dep { name: \"ui.web\", source: .Blood }
+        Dep { name: \"ui.authority\", source: .Blood }
+        Dep { name: \"ui.doc\", source: .Blood }
+        Dep { name: \"abi\", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: [\"open_surface\", \"close_surface\", \"step_surface\", \"edit_surface\", \"read_surface_*\", \"ichor_fetch\", \"ichor_fetched\", \"ichor_image\", \"ichor_measure\"]
+        common: Link { ld_flags: [\"--allow-undefined\"] }
+    }
+}
+"
+}
+
+/// Blood's surface with `Text` in place of `OutlineText`.
+pub fn web_surface_patches(package: str) -> Vec<(str, str)> {
+    [
+        ("\nnamespace ui.web\n", "\nnamespace $package\n"),
+        ("pub struct Surface<Msg> {\n", "pub struct Surface<Msg> {\n    text: ichor.web.Text = ichor.web.Text.new()\n"),
+        ("s.win.step_with(app, mut s.shell, ui.OutlineText {}, draw)", "s.win.step_with(app, mut s.shell, s.text, draw)"),
+        ("s.win.step(app, mut s.shell, ui.OutlineText {})", "s.win.step(app, mut s.shell, s.text)"),
+    ]
+}
+
+/// The exports that the page calls, and the functions of JavaScript that the app calls.
+pub fn web_host(ns: str) -> str {
+    let package = host_package(ns, "web")
+    let reads = ""
+    for r in [
+        ("text", "u8"), ("quads", "ui.engine.QuadInst"), ("tris", "ui.engine.TriInst"), ("icons", "ui.engine.IconRun"), ("runs", "ui.engine.TextRun"),
+        ("glyphs", "ui.engine.GlyphInst"), ("strokes", "ui.engine.StrokeInst"), ("images", "ui.engine.ImageInst"), ("clips", "ui.engine.ClipRect"),
+        ("controls", "ui.engine.A11yNode"), ("names", "u8"), ("surfaces", "SurfaceWire"),
+    ] {
+        reads.push("
+@export(\"read_surface_${r.0}\")
+pub fn read_surface_${r.0}(handle: u64, mut out: [${r.1}]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_${r.0}(mut out[0u64..len])
+}
+")
+    }
+    "// Made by `ichor build`. Do not edit.
+namespace $package
+
+/// What JavaScript gives the app; ichor.js has the other side.
+extern service Browser {
+    /// Writes the width of each character of `text`.
+    fn measure(face: u32, size: f32, text: [u8], mut widths: [f32]) = \"ichor_measure\"
+    /// Starts JavaScript's fetch. The answer comes to ichor_fetched.
+    fn fetch(head: [u8], body: [u8]) = \"ichor_fetch\"
+    /// Shows a file or the bytes of one under a number. With neither, forgets it.
+    fn image(id: u32, file: [u8], bytes: [u8]) = \"ichor_image\"
+}
+
+struct State {
+    model: $ns.Model
+    surface: Surface<$ns.Msg>
+}
+
+@export(\"open_surface\")
+pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+    let model = try { $ns.start(\"web\")? } catch { _ => { return 0 } }
+    std.hot.box_new<State>(State { model: move model, surface: Surface.open<$ns.Msg>(width, height, reduced) })
+}
+
+@export(\"close_surface\")
+pub fn close_surface(handle: u64) -> bool { std.hot.try_box_drop<State>(handle) }
+
+@export(\"step_surface\")
+pub fn step_surface(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 needs { Browser } {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let h = s.surface.step(mut s.model, now_ns, kind, mods, a, b)
+    // Text that is new gets measured, and the page is laid out again before anybody sees it.
+    for _ in 0..3u64 {
+        if h.quit { break }
+        let needs = s.surface.text.missing(s.surface.win.slab.v.decl)
+        if needs.is_empty() { break }
+        for n in needs {
+            let widths = Vec.filled<f32>(n.chars.len(), 0.0)
+            let len = widths.len()
+            Browser.measure(n.face.to_u32(), n.size, n.text.view_of(), mut widths[0u64..len])
+            s.surface.text.learn(n, widths.view_of())
+        }
+        s.surface.win.invalidate()
+        h = s.surface.step(mut s.model, now_ns, ui.engine.EV_TICK, 0, 0, 0)
+    }
+    send(mut s)
+    write_header(h, mut header)
+}
+
+@export(\"edit_surface\")
+pub fn edit_surface(handle: u64, id: u64, time_ns: u64, basis: u64, command: u32, anchor: u32, caret: u32, data: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.surface.edit(mut s.model, id, time_ns, basis, command, anchor, caret, data)
+}
+
+fn send(mut s: State) needs { Browser } {
+    let out = ichor.Host.outbox(mut s.model)
+    for p in out.images { Browser.image(p.id, std.bytes.of_str(p.file), p.bytes.view_of()) }
+    for o in out.requests { Browser.fetch(std.bytes.of_str(o.head()), o.request.body.view_of()) }
+}
+
+@export(\"ichor_fetched\")
+pub fn ichor_fetched(handle: u64, head: [u8], body: [u8]) -> bool needs { Browser } {
+    let text = try { std.text.from_utf8_slice(head)?.clone() } catch { _ => { return false } }
+    let .Some(r) = ichor.Response.from_head(text, body.to_vec()) else { return false }
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if ichor.Host.fetched(s.model, move r) is .Some(msg) { ui.dispatch(mut s.surface.win, mut s.model, msg) }
+    send(mut s)
+    true
+}
+$reads"
+}
+
+/// The fonts for ichor.js, each with its face and file.
+pub fn web_fonts(assets: ichor.AssetsConfig) -> str {
+    let all: Vec<str> = []
+    for f in assets.fonts { all.push("[${assets.face(f.name) ?? 0}, '${f.file}']") }
+    "[${std.text.join(all, ", ")}]"
+}
+
+pub fn index_html(c: ichor.Config) -> str {
+    let title = xml((c.window("main") ?? ichor.WindowConfig { title: c.product_name.clone() }).title)
+    "<!doctype html>
+<!-- Made by `ichor build`. Do not edit. -->
+<html lang=\"en\">
+<meta charset=\"utf-8\">
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">
+<meta name=\"color-scheme\" content=\"dark\">
+<title>$title</title>
+<link rel=\"icon\" href=\"data:,\">
+<style>
+  html, body { margin: 0; height: 100%; background: #100a09 }
+  #surface { height: 100%; overflow: hidden; user-select: none; touch-action: pan-y }
+  #error { position: fixed; inset: auto 0 0; margin: 0; padding: 12px; background: #100a09; color: #ff9a93; font: 14px system-ui }
+</style>
+<div id=\"surface\" role=\"group\" aria-label=\"$title\" data-height=\"auto\" data-capture-scroll=\"true\">
+  <canvas id=\"back\"></canvas><canvas id=\"labels\"></canvas><div id=\"access\"></div>
+</div>
+<p id=\"error\" role=\"alert\" hidden></p>
+<noscript>This app needs JavaScript.</noscript>
+<script type=\"module\" src=\"host.js\"></script>
+</html>
+"
+}
+
+const HOST_JS: [(str, str); 3] = [
+    ("import { openWindow } from './window.js'\n", "import { openWindow } from './window.js'\nimport { page, fontsReady } from './ichor.js'\n"),
+    // The first layout measures with them.
+    ("    load('surface.wasm').then(r => r.arrayBuffer()),\n", "    fontsReady().then(() => load('surface.wasm')).then(r => r.arrayBuffer()),\n"),
+    ("  function repaintIfInterleaved() {\n", "  page.repaint = () => { if (lastFrame && !tornDown && !ui.dead) paint(lastFrame) }\n  page.wake = () => send()\n  page.fail = err => failRuntime(err, true)\n\n  function repaintIfInterleaved() {\n"),
+]
+
+const WINDOW_JS: [(str, str); 5] = [
+    ("import { formatTrap } from './trap.js'\n", "import { formatTrap } from './trap.js'\nimport { attach, importsOf, pictures } from './ichor.js'\n"),
+    ("        const runs = readRuns(buffer, planes.runs.ptr, nr, planes.text.ptr, ntext, clips, nc)\n", "        // Images go under the labels and over the shapes, like in Blood's own windows.\n        const runs = [...pictures(buffer, planes.images.ptr, nim, clips, nc), ...readRuns(buffer, planes.runs.ptr, nr, planes.text.ptr, ntext, clips, nc)]\n"),
+    ("  const { module, instance: { exports: e } } = await WebAssembly.instantiate(bytes, {})\n", "  const module = await WebAssembly.compile(bytes)\n  const { exports: e } = await WebAssembly.instantiate(module, { env: importsOf(module) })\n"),
+    ("  if (WebAssembly.Module.imports(module).length) throw Error('Unexpected imports')\n", "  attach(e)\n"),
+    ("  if (!handle) throw Error('Failed to open window')\n", "  if (!handle) throw Error('The app did not start. Is ichor.json right?')\n  attach(e, handle, callExport, () => dead)\n"),
+]
+
+const RENDER_JS: [(str, str); 5] = [
+    ("const FACES = {\n", "import { lines, drawPicture } from './ichor.js'\n\nexport const FACES = {\n"),
+    ("function readClipSlot(", "export function readClipSlot("),
+    ("    ink.font = (FACES[face]", "    if (r.picture) { drawPicture(ink, r); return }\n    ink.font = (FACES[face]"),
+    ("      ink.fillText(text, tx, 0)\n", "      for (const [line, dy] of lines(ink, text, w, h, size)) ink.fillText(line, tx, dy / scaleY)\n"),
+    ("      ink.fillText(text, tx, cy)\n", "      for (const [line, dy] of lines(ink, text, w, h, size)) ink.fillText(line, tx, cy + Math.round(dy * scale) / scale)\n"),
+]
+
+const ICHOR_JS: str = r#"// Made by `ichor build`. Do not edit.
+// What the app imports from JavaScript, and how the answers get back in.
+import { FACES, decodeHalf, readClipSlot } from './render.js'
+
+// Each has its face and its file.
+const FONTS = FONTS_OF_THE_APP
+
+// host.js fills these in.
+export const page = { wake() {}, repaint() {}, fail(err) { console.error(err) } }
+
+const decoder = new TextDecoder()
+const encoder = new TextEncoder()
+let app = null, surface = 0n, call = null, closed = () => true
+
+export function attach(exports, handle = 0n, callExport = null, isClosed = () => true) {
+  app = exports
+  surface = handle
+  call = callExport
+  closed = isClosed
+}
+
+const bytes = (at, len) => new Uint8Array(app.memory.buffer, at >>> 0, len >>> 0)
+
+let ruler = null
+
+const imports = {
+  // Writes the width of each character of the text.
+  ichor_measure(face, size, at, len, out, count) {
+    ruler ??= document.createElement('canvas').getContext('2d')
+    ruler.font = (FACES[face] ?? FACES[0]).replace('{s}', String(size))
+    const chars = [...decoder.decode(bytes(at, len))]
+    const widths = new Float32Array(app.memory.buffer, out >>> 0, count >>> 0)
+    for (let i = 0; i < widths.length; i++) widths[i] = i < chars.length ? ruler.measureText(chars[i]).width : 0
+  },
+
+  // Shows a file, or the bytes of one, as image `id`. With neither, forgets it.
+  ichor_image(id, fileAt, fileLen, at, len) {
+    const turn = {}
+    turns.set(id, turn)
+    if (!fileLen && !len) { images.delete(id); return }
+    const file = decoder.decode(bytes(fileAt, fileLen))
+    const data = fileLen ? null : new Blob([bytes(at, len).slice()])
+    decode(file, data).then(image => {
+      // Another one took its place while this one was read.
+      if (turns.get(id) !== turn) { image.close?.(); return }
+      images.set(id, image)
+      if (!closed()) page.repaint()
+    }, err => console.warn(`image ${file || id}: ${err?.message ?? err}`))
+  },
+
+  // Starts a fetch. The app checked the address against its capabilities already.
+  ichor_fetch(headAt, headLen, bodyAt, bodyLen) {
+    // Copies, because the app's memory is its own again after this call.
+    const head = JSON.parse(decoder.decode(bytes(headAt, headLen)))
+    const body = bytes(bodyAt, bodyLen).slice()
+    answer(head, body)
+  },
+}
+
+const images = new Map()
+const turns = new Map()
+
+async function decode(file, data) {
+  if (file) {
+    const r = await fetch(new URL(file, import.meta.url))
+    if (!r.ok) throw Error(`HTTP ${r.status}`)
+    data = await r.blob()
+  }
+  return createImageBitmap(data)
+}
+
+// Resolves when the app's fonts are there. One that cannot be read is replaced by the system's.
+export async function fontsReady() {
+  await Promise.all(FONTS.map(async ([face, file]) => {
+    const family = `ichor-${face}`
+    try {
+      document.fonts.add(await new FontFace(family, `url("${new URL(file, import.meta.url)}")`).load())
+      FACES[face] = `{s}px ${family},system-ui,sans-serif`
+    } catch (err) {
+      console.warn(`font ${file}: ${err?.message ?? err}`)
+    }
+  }))
+}
+
+// Blood's ImageInst: rect, clip and uv as four floats each, tint as four half floats, image, flags.
+export function pictures(buffer, at, count, clips, clipCount) {
+  if (!count || !at) return []
+  const data = new DataView(buffer, at, count * 64)
+  const four = p => [0, 4, 8, 12].map(i => data.getFloat32(p + i, true))
+  const all = []
+  for (let i = 0; i < count; i++) {
+    const p = i * 64
+    const flags = data.getUint32(p + 60, true)
+    const [x, y, w, h] = four(p)
+    const c = flags & 0x20 ? readClipSlot(clips, clipCount, flags >>> 16) : { rect: four(p + 16), radii: null }
+    all.push({
+      picture: true, id: data.getUint32(p + 56, true), x, y, w, h, uv: four(p + 32), alpha: decodeHalf(data.getUint16(p + 54, true)),
+      bounds: c.rect, radii: c.radii, overlay: !!(flags & 4), band: 0, size: 1, face: 0, align: 0, text: '',
+    })
+  }
+  return all
+}
+
+export function drawPicture(ink, { id, x, y, w, h, uv: [u0, v0, u1, v1], alpha }) {
+  const image = images.get(id)
+  if (!image || !(alpha > 0)) return
+  ink.globalAlpha = Math.min(1, alpha)
+  ink.imageSmoothingQuality = 'high'
+  ink.drawImage(image, u0 * image.width, v0 * image.height, (u1 - u0) * image.width, (v1 - v0) * image.height, x, y, w, h)
+}
+
+// Blood's desktop windows want functions too, which a page never calls.
+export function importsOf(module) {
+  const env = { ...imports }
+  for (const { name } of WebAssembly.Module.imports(module)) {
+    env[name] ??= () => { throw Error(`${name} does not work in a browser`) }
+  }
+  return env
+}
+
+async function answer({ id, url, method, headers }, sent) {
+  let status = 0, names = [], body = new Uint8Array(0), error = ''
+  try {
+    const r = await fetch(url, {
+      method,
+      headers: headers.map(h => [h.name, h.value]),
+      body: sent.length ? sent : undefined,
+      // An address that was allowed must not lead to one that was not.
+      redirect: 'error',
+    })
+    body = new Uint8Array(await r.arrayBuffer())
+    status = r.status
+    names = [...r.headers].map(([name, value]) => ({ name, value }))
+  } catch (err) {
+    error = String(err?.message ?? err) || 'the request failed'
+  }
+  if (closed()) return
+  try {
+    const head = encoder.encode(JSON.stringify({ id, status, headers: names, error }))
+    const [h, b] = [put(head), put(body)]
+    call(() => app.ichor_fetched(surface, h, head.length, b, body.length))
+    take(h, head.length)
+    take(b, body.length)
+  } catch (err) {
+    page.fail(err)
+    return
+  }
+  page.wake()
+}
+
+function put(data) {
+  if (!data.length) return 0
+  const at = call(() => app.blood_alloc(data.length, 16)) >>> 0
+  if (!at) throw Error(`no memory for an answer of ${data.length} bytes`)
+  bytes(at, data.length).set(data)
+  return at
+}
+
+function take(at, len) {
+  if (at) call(() => app.blood_free(at, len))
+}
+
+// The lines of a text in its box, each with how far its middle is from the middle of the box.
+// Blood says how large the box is and leaves the lines to the host.
+export function lines(ink, text, w, h, size) {
+  const most = Math.round(h / size)
+  if (most < 2 || (!text.includes('\n') && ink.measureText(text).width <= w + 0.5)) return [[text, 0]]
+  const out = []
+  for (const part of text.split('\n')) {
+    let line = ''
+    for (const word of part.match(/ +|[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]|[^ \u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]+/gu) ?? []) {
+      if (ink.measureText(line + word.trimEnd()).width <= w + 0.5) { line += word; continue }
+      if (line.trim()) { out.push(line.trimEnd()); line = '' }
+      for (const c of word.trimStart()) {
+        if (line && ink.measureText(line + c).width > w + 0.5) { out.push(line); line = '' }
+        line += c
+      }
+    }
+    out.push(line.trimEnd())
+  }
+  const pitch = h / out.length
+  return out.map((line, i) => [line, (i + 0.5) * pitch - h / 2])
+}
+"#

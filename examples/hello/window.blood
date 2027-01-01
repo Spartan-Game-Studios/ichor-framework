@@ -1,7 +1,13 @@
-/// The window. `Model` implements `ui.App`, so the same code runs on a desktop and a phone.
+/// The window. `Model` implements `ui.App`, so the same code runs on a desktop, a phone and a page.
 namespace hello
 
-@derive(Eq) pub enum Msg { Name(str), Greet, Add, Vault }
+@derive(Eq) pub enum Msg { Name(str), Greet, Add, Vault, Ask(str), Answer(ichor.Response) }
+
+const RELEASE: str = "https://api.github.com/repos/anomalyco/blood/releases/latest"
+
+/// The part of GitHub's answer that the window shows.
+@derive(std.Json) struct Release { tag_name: str, author: Author }
+@derive(std.Json) struct Author { avatar_url: str }
 
 pub struct Model {
     app: ichor.App<State>
@@ -9,6 +15,30 @@ pub struct Model {
     answer: str = ""
     refused: bool = false
     count: str = "0"
+    fetched: str = "The host asks the server, the app gets a message."
+    /// The request for the picture of who made the release, and the picture.
+    asked: u64 = 0
+    avatar: u32 = 0
+}
+
+impl ichor.Host<Msg> for Model {
+    fn outbox(mut m: Model) -> ichor.Outbox { m.app.take_outbox() }
+    fn fetched(_m: Model, move r: ichor.Response) -> Option<Msg> { .Some(Msg.Answer(move r)) }
+}
+
+priv fn Model.answered(mut m: Model, r: ichor.Response) {
+    if !r.ok() {
+        m.fetched = if r.error.is_empty() { "The server said ${r.status}." } else { r.error.clone() }
+        return
+    }
+    if r.id == m.asked {
+        m.app.remove_image(m.avatar)
+        m.avatar = m.app.add_image(r.body.clone()) ?? 0
+        return
+    }
+    let release = try { std.json.decode<Release>(r.text() ?? "")? } catch { _ => { m.fetched = "The answer was not a release."; return } }
+    m.fetched = "The latest Blood is ${release.tag_name}."
+    m.asked = m.app.fetch("main", ichor.Request { url: release.author.avatar_url.clone() }) ?? 0
 }
 
 /// Ichor starts every platform's app here.
@@ -30,12 +60,13 @@ impl ui.App<Msg> for Model {
     fn draw(m: Model, mut v: ui.View<Msg>) {
         let p = ichor.ui.palette(.Dark)
         let root = v.style(ui.Style { bg: .Some(p.bg), pad: ichor.ui.window_pad(m.app.platform, 20.0) })
-        let title = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD), color: .Some(p.link) })
+        let title = v.style(ui.Style { font: ui.Font.sized(32.0, m.app.font("title")), color: .Some(p.link) })
         let quiet = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(p.muted) })
         let said = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_MEDIUM), color: .Some(if m.refused { p.danger } else { p.text }) })
         let input = v.style(ui.Style { bg: .Some(p.sunken), border: .Some(p.border), border_w: 1.0, radius: 6.0, color: .Some(p.text), pad: ui.Insets.xy(10.0, 7.0) })
         v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
             v.row("head", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                ichor.ui.image(mut v, "drop", ui.Size { w: 32.0, h: 32.0 }, m.app.image("drop"))
                 v.text("title", "Ichor", title)
                 serumui.components.badge(mut v, "platform", m.app.platform, .Neutral, p)
             }
@@ -53,6 +84,16 @@ impl ui.App<Msg> for Model {
                     v.text("n", "Count: ${m.count}", quiet)
                 }
             }
+            serumui.components.card(mut v, "fetch", "Fetch", "Only the addresses in ichor.json.", p) { mut v =>
+                v.row("ask", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    ichor.ui.gold_button(mut v, "release", "Latest Blood", .Ask(RELEASE))
+                    serumui.components.button(mut v, "other", "Another address", serumui.components.ButtonSpec { kind: .Danger }, p, .Ask("https://example.com/"))
+                }
+                v.row("said", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    if m.avatar != 0 { ichor.ui.image(mut v, "avatar", ui.Size { w: 24.0, h: 24.0 }, m.avatar) }
+                    v.text("fetched", m.fetched, quiet)
+                }
+            }
         }
     }
 
@@ -65,6 +106,8 @@ impl ui.App<Msg> for Model {
             }
             .Vault => if m.call("open-vault", "null") is .Some(json) { m.answer = json }
             .Add => if m.call("plugin:counter|add", "null") is .Some(json) { m.app.emit("counted", json) }
+            .Ask(url) => m.fetched = try { let _ = m.app.fetch("main", ichor.Request { url: url.clone() })?; "Asking..." } catch { e => e.message() }
+            .Answer(r) => m.answered(r)
         }
         for e in m.app.take_events("main") { if e.name == "counted" { m.count = e.payload.clone() } }
     }

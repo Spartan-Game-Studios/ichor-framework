@@ -1,7 +1,7 @@
 /// `ichor`: the counterpart of `tauri-cli` and `tauri-bundler`.
 namespace ichor.cli
 
-const VERSION: str = "0.1.0"
+const VERSION: str = "0.2.0"
 
 const HELP: str = "ichor makes, runs and bundles Blood apps.
 
@@ -11,7 +11,7 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
   ichor dev              run the app from source
   ichor build [target]   bundle the app into target/ichor/<target>
 
-Targets: macos, linux, windows (each on its own system), ios-sim, ios, android.
+Targets: macos, linux, windows (each on its own system), ios-sim, ios, android, web.
 Without one, it is the system this runs on. --release builds with optimizations.
 
 Run it in the folder that has ichor.json.
@@ -95,15 +95,19 @@ fn run_with(program: str, args: [str], env: Option<Vec<str>>) -> str needs { std
     out.stdout.clone()
 }
 
-/// This process's environment with one name set.
-fn with_env(name: str, value: str) -> Vec<str> needs { std.sys.Env } {
+/// This process's environment with a name set.
+fn with_env(name: str, value: str) -> Vec<str> needs { std.sys.Env } { with_envs([(name.clone(), value.clone())]) }
+
+fn with_envs(set: [(str, str)]) -> Vec<str> needs { std.sys.Env } {
     let env: Vec<str> = []
     for e in std.sys.Env.vars_bytes() {
         let key = e.key.to_str() ?? ""
         let old = e.value.to_str() ?? ""
-        if !key.is_empty() && key != name { env.push("$key=$old") }
+        let kept = !key.is_empty()
+        for (name, _) in set { if key == name { kept = false } }
+        if kept { env.push("$key=$old") }
     }
-    env.push("$name=$value")
+    for (name, value) in set { env.push("$name=$value") }
     env
 }
 
@@ -152,11 +156,19 @@ fn info() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fail
     let c = sync()?
     say("\napp      ${c.product_name} ${c.version} (${c.identifier})\nentry    ${c.build.entry}\n")
     for w in c.app.windows { say("window   ${w.label}: ${w.width} x ${w.height}\n") }
-    for k in c.app.capabilities { say("allows   ${k.identifier}: ${std.text.join(k.permissions, ", ")}\n") }
+    for a in c.assets.fonts { say("font     ${a.name}: ${a.file}\n") }
+    for a in c.assets.images { say("image    ${a.name}: ${a.file}\n") }
+    for k in c.app.capabilities {
+        if !k.permissions.is_empty() { say("allows   ${k.identifier}: ${std.text.join(k.permissions, ", ")}\n") }
+        if !k.fetch.is_empty() { say("fetches  ${k.identifier}: ${std.text.join(k.fetch, ", ")}\n") }
+    }
 }
 
 fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
     let c = sync()?
+    for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
+        for a in list { if !exists(a.file) { stop("there is no ${a.file}, which ichor.json names")? } }
+    }
     clear_hosts()?
     let out = "target/ichor/$target"
     let made = match target {
@@ -169,18 +181,22 @@ fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sy
             ios(c, out, target == "ios-sim", release)?
         }
         "android" => android(c, out, release)?
+        "web" => web(c, out, release)?
         _ => { fail Stop { why: "there is no target $target; ichor help lists them" } }
     }
     clear_hosts()?
     say("made $made\n")
 }
 
-/// Takes the made phone packages away again. While one is there it depends on the app, and Blood
-/// builds a desktop app only from a package that nothing depends on.
-fn clear_hosts() needs { std.sys.Fs } fails { Stop } {
-    for os in ["ios", "android"] {
-        if exists("gen/$os") { try { std.sys.Fs.remove_tree("gen/$os")? } catch { _ => stop("cannot empty gen/$os")? } }
+/// Takes the made host packages away again. While one is there it depends on the app, and Blood
+/// builds a desktop app only from a package that nothing depends on. The lock forgets it too, or
+/// Blood would refuse the next command.
+fn clear_hosts() needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let had = false
+    for os in ["ios", "android", "web"] {
+        if exists("gen/$os") { had = true; try { std.sys.Fs.remove_tree("gen/$os")? } catch { _ => stop("cannot empty gen/$os")? } }
     }
+    if had { let _ = run("blood", ["pkg", "lock"])?; }
 }
 
 fn blood(entry: str, out: str, more: [str], release: bool) needs { std.sys.Process } fails { Stop } {
@@ -208,13 +224,15 @@ fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs {
             folder("$app/Contents/MacOS")?
             write("$app/Contents/Info.plist", info_plist(c, false, false))?
             if !c.bundle.icon.is_empty() { copy(c.bundle.icon, "$app/Contents/Resources/icon.icns")? }
+            assets(c, "$app/Contents/Resources")?
             blood(c.build.entry, "$app/Contents/MacOS/app", [], release)?
             // Signed for this computer only. Shipping needs a Developer ID.
             let _ = run("codesign", ["--force", "--sign", "-", app.clone()])?
             app
         }
         "windows" => {
-            folder(out)?
+            fresh(out)?
+            assets(c, out)?
             let exe = "$out/${c.product_name}.exe"
             blood(c.build.entry, exe, [], release)?
             exe
@@ -224,19 +242,38 @@ fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs {
             fresh(dir)?
             folder("$dir/bin")?
             write("$dir/share/applications/${c.identifier}.desktop", desktop_entry(c))?
+            assets(c, "$dir/share/app")?
             blood(c.build.entry, "$dir/bin/app", [], release)?
             dir
         }
     }
 }
 
+/// Copies the fonts and images of the settings to where the app looks for them.
+fn assets(c: ichor.Config, to: str) needs { std.sys.Fs } fails { Stop } {
+    for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
+        for a in list { copy(a.file, "$to/${a.file}")? }
+    }
+}
+
 /// Where Blood keeps a package that the app is locked to.
-fn package_folder(name: str) -> str needs { std.sys.Process } fails { Stop } {
+fn package_folder(name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     for line in run("blood", ["pkg", "info", name.clone()])?.lines() {
         let t = line.trim()
+        // Inside Ichor's own workspace.
+        if t.starts_with("source: workspace (") { return "${workspace_root()?}/${t[19..t.len() - 1]}" }
         if t.starts_with("cached: ") { return t[8..t.len()].clone() }
     }
     fail Stop { why: "Blood has not fetched the package $name; run blood pkg fetch" }
+}
+
+fn workspace_root() -> str needs { std.sys.Fs } fails { Stop } {
+    let up = "."
+    for _ in 0..16u64 {
+        if exists("$up/workspace.blood") { return up }
+        up = "$up/.."
+    }
+    fail Stop { why: "there is no workspace.blood above this folder" }
 }
 
 fn host(c: ichor.Config, os: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
@@ -253,14 +290,17 @@ fn ios(c: ichor.Config, out: str, simulator: bool, release: bool) -> str needs {
     let app = "$out/${c.product_name}.app"
     fresh(app)?
     write("$app/Info.plist", info_plist(c, true, simulator))?
+    assets(c, app)?
     write("$out/main.m", IOS_MAIN)?
+    write("$out/BloodViewController.m", patch(read("$ui/ios/BloodViewController.m")?, IOS_HOST, "BloodViewController.m")?)?
+    let native = package_folder("ichor.native")?
     let target = if simulator { "ios-sim-arm64" } else { "ios-arm64" }
     blood(package, "$out/libapp.a", ["--emit", "staticlib", "--target", target, "--emit-header", "$out/BloodApp.h"], release)?
     let sdk = if simulator { "iphonesimulator" } else { "iphoneos" }
     let triple = if simulator { "arm64-apple-ios17.4-simulator" } else { "arm64-apple-ios17.4" }
     let args: Vec<str> = ["--sdk", sdk, "clang", "-std=c23", "-fobjc-arc", if release { "-O2" } else { "-O0" }, "-target", triple]
     for dir in [out.clone(), ui.clone(), "$ui/ios", "$ui/mac"] { args.push("-I"); args.push(dir.clone()) }
-    for file in ["$out/main.m", "$ui/ios/BloodViewController.m", "$ui/mac/metal_mac.m", "$out/libapp.a"] { args.push(file.clone()) }
+    for file in ["$out/main.m", "$out/BloodViewController.m", "$native/host/apple.m", "$ui/mac/metal_mac.m", "$out/libapp.a"] { args.push(file.clone()) }
     for f in ["UIKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "ImageIO", "UniformTypeIdentifiers", "CoreVideo", "IOSurface"] {
         args.push("-framework")
         args.push(f.clone())
@@ -306,14 +346,20 @@ fn android(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, 
     copy("$from/AndroidApp.h", "$gen/android/AndroidApp.h")?
     copy_host("$from/host", "$gen/android/host")?
     for h in ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h", "ui_ime.h", "mac/ui_types.h"] { copy("$ui/$h", "$gen/$h")? }
+    write("$gen/android/host/native_activity.c", patch(read("$from/host/native_activity.c")?, ANDROID_HOST, "native_activity.c")?)?
+    let native = package_folder("ichor.native")?
+    copy("$native/host/ichor_native.h", "$gen/android/host/ichor_native.h")?
+    copy("$native/host/android.c", "$gen/android/host/ichor_android.c")?
     let package = host(c, "android")?
+    fresh("$out/apk")?
+    assets(c, "$out/apk")?
     folder("$out/apk/lib/arm64-v8a")?
     write("$out/AndroidManifest.xml", android_manifest(c))?
     let env = with_env("ANDROID_NDK_HOME", ndk)
     blood_with(package, "$out/apk/lib/arm64-v8a/libapp.so", ["--emit", "cdylib", "--target", "android-arm64"], release, .Some(env))?
     let raw = "$out/unaligned.apk"
     let _ = run("$tools/aapt2", ["link", "-o", raw.clone(), "--manifest", "$out/AndroidManifest.xml", "-I", "$platform/android.jar"])?
-    let _ = run("sh", ["-c", "cd \"$$1/apk\" && zip -q -r ../unaligned.apk lib", "sh", out.clone()])?
+    let _ = run("sh", ["-c", "cd \"$$1/apk\" && zip -q -r ../unaligned.apk .", "sh", out.clone()])?
     let apk = "$out/${c.product_name}.apk"
     let _ = run("$tools/zipalign", ["-P", "16", "-f", "4", raw, apk.clone()])?
     if release { return apk }
@@ -327,6 +373,64 @@ fn android(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, 
 fn copy_host(from: str, to: str) needs { std.sys.Fs } fails { Stop } {
     let entries = std.sys.Fs.list(from) catch { _ => { fail Stop { why: "cannot read $from" } } }
     for e in entries { if e.name.ends_with(".c") || e.name.ends_with(".h") || e.name.ends_with(".inc") { copy("$from/${e.name}", "$to/${e.name}")? } }
+}
+
+/// The compiler and linker for WebAssembly, which Apple's tools leave out. Without a pair, Blood
+/// looks for its own.
+fn wasm_env() -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("BLOOD_CC") is .Some(_) || !(std.os.target() is .MacOs) { return .None }
+    let pairs: Vec<(str, str)> = []
+    for brew in ["/opt/homebrew/opt", "/usr/local/opt"] {
+        pairs.push(("$brew/llvm/bin/clang", "$brew/lld/bin/wasm-ld"))
+        pairs.push(("$brew/llvm/bin/clang", "$brew/llvm/bin/wasm-ld"))
+    }
+    if android_home() is .Some(sdk) {
+        if (try newest("$sdk/ndk")) is .Ok(ndk) {
+            let bin = "$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+            pairs.push(("$bin/clang", "$bin/wasm-ld"))
+        }
+    }
+    for (cc, ld) in pairs { if exists(cc) && exists(ld) { return .Some(with_envs([("BLOOD_CC", cc.clone()), ("BLOOD_WASM_LD", ld.clone())])) } }
+    .None
+}
+
+/// Changes one place of a file of Blood's. When it is not there exactly once, this is another Blood
+/// than Ichor knows, and guessing would make a page that breaks.
+fn patch(text: str, patches: [(str, str)], file: str) -> str fails { Stop } {
+    let s = text.clone()
+    for (old, new) in patches {
+        if s.split(old).len() != 2 { fail Stop { why: "$file is not the one of Blood 0.0.28; set that toolchain in workspace.blood" } }
+        s = s.replace(old, new)
+    }
+    s
+}
+
+fn web(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    let ns = app_namespace(c) catch { e => { fail Stop { why: e.message() } } }
+    let package = host_package(ns, "web")
+    let ui = package_folder("ui")?
+    let own = read("package.blood")?
+    // The app may not have ui.web, and only a locked package has a folder.
+    write("gen/web/package.blood", web_manifest(ns, own))?
+    write("gen/web/host.blood", web_host(ns))?
+    let _ = run("blood", ["pkg", "lock"])?
+    let from = package_folder("ui.web")?
+    write("gen/web/surface.blood", patch(read("$from/surface.blood")?, web_surface_patches(package), "surface.blood")?)?
+    fresh(out)?
+    blood_with(package, "$out/surface.wasm", ["--target", "wasm32-unknown-unknown", "--emit", "cdylib"], release, wasm_env()) catch { Stop { why } => {
+        fail Stop { why: "$why\n\nThis needs a clang and a wasm-ld that make WebAssembly. On a Mac: brew install llvm lld, or an Android NDK.\nBLOOD_CC and BLOOD_WASM_LD name others." }
+    } }
+    for f in ["abi.js", "trap.js", "editor.js"] { copy("$from/js/$f", "$out/$f")? }
+    write("$out/host.js", patch(read("$from/js/host.js")?, HOST_JS, "host.js")?)?
+    write("$out/window.js", patch(read("$from/js/window.js")?, WINDOW_JS, "window.js")?)?
+    write("$out/render.js", patch(read("$from/js/render.js")?, RENDER_JS, "render.js")?)?
+    copy("$ui/linux/shaders.wgsl.inc", "$out/ui.wgsl")?
+    write("$out/ichor.js", ICHOR_JS.replace("FONTS_OF_THE_APP", web_fonts(c.assets)))?
+    assets(c, out)?
+    write("$out/index.html", index_html(c))?
+    // Blood's cache is private to the person, but a web server has to read these.
+    if !(std.os.target() is .Windows) { let _ = run("chmod", ["-R", "u=rwX,go=rX", out.clone()])?; }
+    out.clone()
 }
 
 fn new_app(dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Stop } {

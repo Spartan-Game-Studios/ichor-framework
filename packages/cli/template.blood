@@ -34,7 +34,7 @@ pub fn new_config(name: str) -> str {
 
 pub fn new_package(name: str, source: str) -> str {
     let deps = ""
-    for d in [("ichor", "core", ""), ("ichor.ui", "ui", ""), ("ichor.ios", "ios", ", allow_ffi: true"), ("ichor.android", "android", ", allow_ffi: true")] {
+    for d in [("ichor", "core", ""), ("ichor.ui", "ui", ""), ("ichor.native", "native", ", allow_ffi: true"), ("ichor.ios", "ios", ", allow_ffi: true"), ("ichor.android", "android", ", allow_ffi: true"), ("ichor.web", "web", "")] {
         deps.push("        Dep { name: \"${d.0}\", source: .Git { url: \"$source\", tag: \"v$VERSION\", path: \"packages/${d.1}\" }${d.2} }\n")
     }
     "Package {
@@ -62,12 +62,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         std.sys.Stdio.eprintln("NAME: ${e.message()}")
         return 1
     } }
-    let w = m.app.config.window("main") ?? ichor.WindowConfig {}
-    provide { ui.WindowHost } {
-        ui.run(w.title, w.width.to_f32(), w.height.to_f32(), move m,
-            { m, mut v => ui.App.draw(m, mut v) },
-            { mut m, move msg, move cmds => { ui.App.on(mut m, msg, mut cmds); move cmds } })
-    }
+    provide { ui.WindowHost, ichor.native.System } { ichor.native.run(m.app.config.window("main") ?? ichor.WindowConfig {}, move m) }
 }
 "#
 
@@ -95,6 +90,12 @@ pub struct Model {
 /// Every platform starts the app here.
 pub fn start(platform: str) -> Model fails { ichor.Error } {
     Model { app: ichor.App.new(ichor.Config.parse(ICHOR_JSON)?, State {}, platform) }
+}
+
+/// What the window's host asks. `fetched` brings the answer to a request of `m.app.fetch`.
+impl ichor.Host<Msg> for Model {
+    fn outbox(mut m: Model) -> ichor.Outbox { m.app.take_outbox() }
+    fn fetched(_m: Model, move _r: ichor.Response) -> Option<Msg> { .None }
 }
 
 impl ui.App<Msg> for Model {

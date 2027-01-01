@@ -1,0 +1,144 @@
+/// Requests to a server. `App.fetch` checks the address and queues; the host does the rest with what
+/// the platform has: `fetch` in a browser, and the system's own HTTP and certificates elsewhere.
+namespace ichor
+
+@derive(std.Json, Eq)
+pub struct Header {
+    name: str
+    value: str
+}
+
+@derive(Eq)
+pub struct Request {
+    /// `https://...`, or `/...` for the server that the page came from.
+    url: str
+    method: str = "GET"
+    headers: Vec<Header> = []
+    body: Vec<u8> = []
+}
+
+@derive(Eq)
+pub struct Outgoing {
+    id: u64
+    request: Request
+}
+
+@derive(Eq)
+pub struct Response {
+    /// What `App.fetch` gave for the request.
+    id: u64
+    /// 0 when no answer came, and then `error` says why.
+    status: u32 = 0
+    headers: Vec<Header> = []
+    body: Vec<u8> = []
+    error: str = ""
+}
+
+pub fn Response.ok(r: Response) -> bool { r.status >= 200 && r.status < 300 }
+
+/// The body, if it is UTF-8.
+pub fn Response.text(r: Response) -> Option<str> {
+    try { .Some(std.text.from_utf8_slice(r.body.view_of())?.clone()) } catch { _ => .None }
+}
+
+/// The value of the first header called `name`, in any case.
+pub fn Response.header(r: Response, name: str) -> Option<str> {
+    let want = name.lower()
+    for h in r.headers { if h.name.lower() == want { return .Some(h.value.clone()) } }
+    .None
+}
+
+/// What the host passes on from JavaScript, beside the body.
+@derive(std.Json, Eq)
+pub struct ResponseHead {
+    id: u64
+    status: u32
+    headers: Vec<Header>
+    error: str
+}
+
+@derive(std.Json, Eq)
+pub struct RequestHead {
+    id: u64
+    url: str
+    method: str
+    headers: Vec<Header>
+}
+
+pub fn Outgoing.head(o: Outgoing) -> str {
+    std.json.encode(RequestHead { id: o.id, url: o.request.url.clone(), method: o.request.method.clone(), headers: o.request.headers.clone() })
+}
+
+pub fn Response.from_head(head: str, move body: Vec<u8>) -> Option<Response> {
+    try {
+        let h = std.json.decode<ResponseHead>(head)?
+        .Some(Response { id: h.id, status: h.status, headers: h.headers.clone(), body: move body, error: h.error.clone() })
+    } catch { _ => .None }
+}
+
+/// The scheme, the host and the rest. A path on the page's own server has the first two empty.
+///
+/// It refuses what a browser reads differently from how it looks, because the check would then be
+/// about another address: names and passwords, `\`, spaces, and `.` or `..` in the path.
+priv fn parts(url: str) -> Option<(str, str, str)> {
+    for b in std.bytes.of_str(url) { if b <= 32 || b == 127 || b == 92 { return .None } }
+    let scheme = ""
+    let host = ""
+    let path = url.clone()
+    if !url.starts_with("/") {
+        scheme = if url.starts_with("https://") { "https" } else if url.starts_with("http://") { "http" } else { return .None }
+        let rest = url[scheme.len() + 3..url.len()].clone()
+        let end: u64 = 0
+        let bytes = std.bytes.of_str(rest)
+        while end < bytes.len() && bytes[end] != 47 && bytes[end] != 63 && bytes[end] != 35 { end += 1 }
+        host = rest[0..end].clone()
+        path = rest[end..rest.len()].clone()
+        if host.is_empty() || host.contains("@") { return .None }
+        if path.is_empty() { path = "/" }
+        if !path.starts_with("/") { return .None }
+    } else if url.starts_with("//") { return .None }
+    let plain = path.split("#").get(0) ?? ""
+    let only_path = (plain.split("?").get(0) ?? "").lower().replace("%2e", ".")
+    for part in only_path.split("/") { if part == "." || part == ".." { return .None } }
+    .Some((scheme, host, path))
+}
+
+priv fn is_token(text: str) -> bool {
+    for b in std.bytes.of_str(text) { if !is_alnum(b) && !std.bytes.of_str("!#$$%&'*+-.^_`|~").contains(b) { return false } }
+    !text.is_empty()
+}
+
+/// Refuses what could put a second request or header into this one, as a browser does.
+priv fn check_request(r: Request) fails { Error } {
+    let m = r.method.upper()
+    if !is_token(m) || m == "CONNECT" || m == "TRACE" || m == "TRACK" {
+        fail Error.Invalid { field: "method", reason: "${r.method} cannot be sent" }
+    }
+    for h in r.headers {
+        if !is_token(h.name) { fail Error.Invalid { field: "header", reason: "${h.name} is not a name" } }
+        for b in std.bytes.of_str(h.value) {
+            if (b < 32 && b != 9) || b == 127 { fail Error.Invalid { field: "header", reason: "${h.name} has a control character" } }
+        }
+    }
+}
+
+pub fn good_pattern(pattern: str) -> bool { parts(pattern) is .Some(_) }
+
+/// True when `url` is one that `pattern` means. A `*` in the host stays in the host.
+pub fn url_matches(pattern: str, url: str) -> bool {
+    let .Some(p) = parts(pattern) else { return false }
+    let .Some(u) = parts(url) else { return false }
+    p.0 == u.0 && glob(p.1.lower(), u.1.lower()) && glob(p.2, u.2)
+}
+
+/// True when a capability of `window` has an address that matches `url`. Nothing is allowed by default.
+pub fn may_fetch(capabilities: [Capability], platform: str, window: str, url: str) -> bool {
+    for c in capabilities {
+        if !c.platforms.is_empty() && !c.platforms.contains(platform) { continue }
+        let here = false
+        for w in c.windows { if glob(w, window) { here = true } }
+        if !here { continue }
+        for p in c.fetch { if url_matches(p, url) { return true } }
+    }
+    false
+}

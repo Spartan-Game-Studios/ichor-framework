@@ -1,0 +1,121 @@
+/// Does what an app put in its outbox, and brings the answers back.
+namespace ichor.native
+
+/// The C of `host/`. An app's `main` provides it beside `ui.WindowHost`.
+pub extern service System {
+    fn open() -> u64 = "ichor_net_open"
+    fn start(owner: u64, id: u64, method: [u8], url: [u8], headers: [u8], body: [u8]) = "ichor_net_start"
+    /// Writes id, status and the lengths of headers, body and error.
+    fn next(owner: u64, mut out: [u64]) -> bool = "ichor_net_next"
+    fn take(owner: u64, mut headers: [u8], mut body: [u8], mut error: [u8]) -> bool = "ichor_net_take"
+    fn asset_path(file: [u8], mut out: [u8]) -> u64 = "ichor_asset_path"
+    fn asset_read(file: [u8], mut out: [u8]) -> u64 = "ichor_asset_read"
+}
+
+pub struct Engine {
+    priv owner: u64 = 0
+    /// Requests without an answer.
+    priv waiting: u64 = 0
+    /// How many images the window has. It numbers them from 1.
+    priv placed: u32 = 0
+}
+
+pub fn Engine.new() -> Engine { Engine {} }
+
+/// `Name: value` lines.
+pub fn header_lines(headers: [ichor.Header]) -> str {
+    let all = ""
+    for h in headers { all.push("${h.name}: ${h.value}\n") }
+    all
+}
+
+pub fn parse_headers(text: str) -> Vec<ichor.Header> {
+    let all: Vec<ichor.Header> = []
+    for line in text.lines() {
+        let at = line.find(":") catch { _ => { continue } }
+        all.push(ichor.Header { name: line[0..at].trim().clone(), value: line[at + 1..line.len()].trim().clone() })
+    }
+    all
+}
+
+priv fn asset(file: str) -> Vec<u8> needs { System } {
+    let none: Vec<u8> = []
+    let size = System.asset_read(std.bytes.of_str(file), mut none[0u64..0u64])
+    let bytes = Vec.filled<u8>(size, 0)
+    if size == 0 || System.asset_read(std.bytes.of_str(file), mut bytes[0u64..size]) != size { return [] }
+    bytes
+}
+
+priv fn asset_path(file: str) -> Vec<u8> needs { System } {
+    let none: Vec<u8> = []
+    let size = System.asset_path(std.bytes.of_str(file), mut none[0u64..0u64])
+    let bytes = Vec.filled<u8>(size, 0)
+    if size > 0 { let _ = System.asset_path(std.bytes.of_str(file), mut bytes[0u64..size]) }
+    bytes
+}
+
+/// Shows the image, smaller if the window has no room for it: Android's takes 16 MB in all.
+priv fn show(handle: u64, id: u32, bytes: [u8]) needs { ui.WindowHost } {
+    let picture = try { image.decode(bytes, image.Caps.default())? } catch { _ => { return } }
+    for _ in 0..6u64 {
+        if ui.WindowHost.image(handle, id.to_u64(), picture.pixels.view_of(), picture.w.to_u64(), picture.h.to_u64()) != 0 { return }
+        if picture.w < 2 || picture.h < 2 { return }
+        picture = try { image.resample(picture, picture.w / 2, picture.h / 2, .Lanczos)? } catch { _ => { return } }
+    }
+}
+
+priv fn Engine.do_all(mut e: Engine, move out: ichor.Outbox, handle: u64) -> bool needs { ui.WindowHost, System } {
+    let clear: [u8; 4] = [0, 0, 0, 0]
+    let changed = !out.fonts.is_empty() || !out.images.is_empty()
+    for f in out.fonts {
+        let path = asset_path(f.file)
+        if !path.is_empty() { let _ = ui.WindowHost.font(handle, f.face.to_u64(), path.view_of(), 0) }
+    }
+    for p in out.images {
+        // The window gives out numbers in order, so an image that is not there yet gets a place.
+        while e.placed < p.id {
+            if ui.WindowHost.image(handle, 0, clear, 1, 1) == 0 { break }
+            e.placed += 1
+        }
+        if p.id > e.placed { continue }
+        if !p.file.is_empty() { show(handle, p.id, asset(p.file).view_of()) }
+        else if !p.bytes.is_empty() { show(handle, p.id, p.bytes.view_of()) }
+        else { let _ = ui.WindowHost.image(handle, p.id.to_u64(), clear, 1, 1) }
+    }
+    for o in out.requests {
+        if e.owner == 0 { e.owner = System.open() }
+        let r = o.request
+        System.start(e.owner, o.id, std.bytes.of_str(r.method), std.bytes.of_str(r.url), std.bytes.of_str(header_lines(r.headers)), r.body.view_of())
+        e.waiting += 1
+    }
+    changed
+}
+
+priv fn Engine.answer(mut e: Engine) -> Option<ichor.Response> needs { System } {
+    if e.waiting == 0 { return .None }
+    let about: [u64; 5] = [0, 0, 0, 0, 0]
+    if !System.next(e.owner, mut about) { return .None }
+    let headers = Vec.filled<u8>(about[2], 0)
+    let body = Vec.filled<u8>(about[3], 0)
+    let error = Vec.filled<u8>(about[4], 0)
+    if !System.take(e.owner, mut headers[0u64..about[2]], mut body[0u64..about[3]], mut error[0u64..about[4]]) { return .None }
+    e.waiting -= 1
+    .Some(ichor.Response {
+        id: about[0], status: about[1].to_u32(), headers: parse_headers(std.text.from_utf8_lossy(headers.view_of())), body: move body
+        error: std.text.from_utf8_lossy(error.view_of())
+    })
+}
+
+/// Does what waits and dispatches the answers that came. A host calls it with the window's handle
+/// before every frame. True while the app waits for an answer, so that the host comes back soon.
+pub fn Engine.pump<A: ui.App<Msg> + ichor.Host<Msg>, Msg: std.Clone>(
+    mut e: Engine, mut scene: ui.Scene<Msg>, mut app: A, handle: u64,
+) -> bool needs { ui.WindowHost, System } {
+    if handle == 0 { return e.waiting > 0 }
+    if e.do_all(ichor.Host.outbox(mut app), handle) { scene.invalidate() }
+    while e.answer() is .Some(r) {
+        if ichor.Host.fetched(app, move r) is .Some(msg) { ui.dispatch(mut scene, mut app, msg) }
+        if e.do_all(ichor.Host.outbox(mut app), handle) { scene.invalidate() }
+    }
+    e.waiting > 0
+}
