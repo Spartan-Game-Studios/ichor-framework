@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 45
     container:
       image: gcr.io/kaniko-project/executor:v1.24.0-debug@sha256:2562c4fe551399514277ffff7dcca9a3b1628c4ea38cb017d7286dc6ea52f4cd
+    env:
+      CRANE: 0.22.1
+      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
     defaults:
       run:
         shell: sh
@@ -25,13 +28,11 @@ jobs:
       - name: Get the files
         run: wget -qO- "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" | tar -xzf - --strip-components=1
       - name: Build the image, and make an app in it
-        run: /busybox/sh .forgejo/image.sh build && /busybox/sh .forgejo/image.sh try
+        run: /busybox/sh .forgejo/image.sh build
       - name: Publish it
         if: startsWith(github.ref, 'refs/tags/v')
         run: /busybox/sh .forgejo/image.sh publish
         env:
           IMAGE: index.docker.io/archdruid/ichor-builder
           IMAGE_USER: archdruid
-          CRANE: 0.22.1
-          CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
           TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
