@@ -1,5 +1,6 @@
 // Sends requests to server.py through one system's file of ../host, and reads an asset.
 // Run it in this folder. Give it an https address to also try a real certificate.
+#define _DEFAULT_SOURCE // for usleep, which glibc hides from strict C23
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
