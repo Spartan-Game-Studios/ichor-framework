@@ -182,15 +182,26 @@ jobs:
           $code = $LASTEXITCODE
           Stop-Process $server
           exit $code
-      - name: Build and start the example
-        working-directory: examples/hello
+      - name: Build the examples
         run: |
-          ..\..\target\ichor-cli.exe build windows
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $app = Start-Process "target\ichor\windows\Ichor Hello.exe" -PassThru
-          Start-Sleep 8
-          if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
-          Stop-Process $app
+          foreach ($e in "hello", "notes") {
+            Push-Location "examples/$e"
+            ..\..\target\ichor-cli.exe build windows
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+          # Nothing that a new Windows does not have.
+          $needs = llvm-readobj --coff-imports "examples/hello/target/ichor/windows/Ichor Hello.exe"
+          if (!$needs -or $needs -match "VCRUNTIME|MSVCP") { throw "the app needs Microsoft's Visual C++ runtime" }
+      - name: Use the examples
+        timeout-minutes: 5
+        run: ./packages/native/check/use.ps1 "examples/hello/target/ichor/windows/Ichor Hello.exe" "examples/notes/target/ichor/windows/Ichor Notes.exe" target/pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: target/pictures
+          if-no-files-found: ignore
 
   # Linux can build this app but not show that it runs.
   windows-from-linux:
