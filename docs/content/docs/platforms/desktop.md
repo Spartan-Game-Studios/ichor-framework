@@ -50,6 +50,15 @@ ichor build macos
 
 The app is for Apple silicon and signed without an identity. This proves that it builds, so still start it on a Mac.
 
+## A macOS disk image
+
+```sh
+ichor build macos --release --installer
+```
+
+On macOS this makes `target/ichor/macos-installer/Name 0.1.0.dmg`, with the app and a link to the Applications folder to drag it to.
+The app in it is signed for this computer only, so macOS stops it on others until you sign it and have Apple notarize it.
+
 ## A Windows installer
 
 ```sh

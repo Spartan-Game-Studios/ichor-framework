@@ -13,7 +13,7 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
 
 Targets: macos, linux, windows, ios-sim, ios, android, web. Some need a certain system.
 Without one, it is the system this runs on. --release builds with optimizations.
---installer also makes an installer, for windows so far; it needs NSIS.
+--installer also makes an installer: a .dmg for macos, or a Setup.exe for windows, which needs NSIS.
 
 Run it in the folder that has ichor.json.
 "
@@ -168,7 +168,8 @@ fn info() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fail
 }
 
 fn build(target: str, release: bool, installer: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
-    if installer && target != "windows" { stop("there is no installer for $target yet")? }
+    if installer && target != "windows" && target != "macos" { stop("there is no installer for $target yet")? }
+    if installer && target == "macos" && !(std.os.target() is .MacOs) { stop("a .dmg is made on macOS")? }
     let c = sync()?
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { if !exists(a.file) { stop("there is no ${a.file}, which ichor.json names")? } }
@@ -191,7 +192,7 @@ fn build(target: str, release: bool, installer: bool) needs { std.sys.Fs, std.sy
     }
     clear_hosts()?
     say("made $made\n")
-    if installer { say("made ${windows_installer(c, out)?}\n") }
+    if installer { say("made ${if target == "macos" { macos_installer(c, made)? } else { windows_installer(c, out)? }}\n") }
 }
 
 /// Takes the made host packages away again. While one is there it depends on the app, and Blood
@@ -267,6 +268,19 @@ fn assets(c: ichor.Config, to: str) needs { std.sys.Fs } fails { Stop } {
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { copy(a.file, "$to/${a.file}")? }
     }
+}
+
+/// A disk image with the app beside the Applications folder, to drag it there.
+fn macos_installer(c: ichor.Config, app: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let dir = "target/ichor/macos-installer"
+    fresh("$dir/image")?
+    // It keeps the signature, which lies partly beside the files.
+    let _ = run("ditto", [app.clone(), "$dir/image/${c.product_name}.app"])?
+    let _ = run("ln", ["-s", "/Applications", "$dir/image/Applications"])?
+    let out = "$dir/${c.product_name} ${c.version}.dmg"
+    let _ = run("hdiutil", ["create", "-quiet", "-ov", "-fs", "HFS+", "-format", "UDZO", "-volname", c.product_name.clone(), "-srcfolder", "$dir/image", out.clone()])?
+    try { std.sys.Fs.remove_tree("$dir/image")? } catch { _ => stop("cannot empty $dir/image")? }
+    out
 }
 
 /// Runs NSIS on the app in the folder `app`.

@@ -85,8 +85,14 @@ new_app() {
 
 macos() {
     cd examples/hello
-    "$cli" build macos
-    "target/ichor/macos/Ichor Hello.app/Contents/MacOS/app" --headless-render "$logs/macos.png" --frames 30
+    "$cli" build macos --installer
+    # Opened where no window shows it. The app in it has to be whole.
+    local at=$logs/dmg
+    hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$at" "target/ichor/macos-installer/Ichor Hello 0.1.0.dmg"
+    trap 'hdiutil detach -quiet "$logs/dmg"' EXIT
+    test "$(readlink "$at/Applications")" = /Applications
+    codesign --verify --deep --strict "$at/Ichor Hello.app"
+    "$at/Ichor Hello.app/Contents/MacOS/app" --headless-render "$logs/macos.png" --frames 30
     test -s "$logs/macos.png"
 }
 
