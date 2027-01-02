@@ -1,0 +1,2 @@
+# Blood puts the line ends of a source file into its texts, so they are the same on Windows.
+* text=auto eol=lf

@@ -63,6 +63,9 @@ static void one(uint64_t owner, const char *method, const char *url, const char 
     free(e);
 }
 
+// The app whose folder it is.
+static const char *whose = "com.ichorframework.check";
+
 // One call, whose answer has this status, and this as its body, or part of its error when that is 0.
 static void file(uint64_t owner, uint32_t op, const char *name, const void *body, size_t len, uint64_t status, const void *want, size_t want_len) {
     static uint64_t id;
@@ -70,7 +73,7 @@ static void file(uint64_t owner, uint32_t op, const char *name, const void *body
     static const char *const ops[] = {"", "read", "write", "remove", "list", "open", "save"};
     char what[400];
     snprintf(what, sizeof what, "%s %s", ops[op], name);
-    ichor_file_start(owner, id, op, TEXT_OF("com.ichorframework.check"), TEXT_OF(name), body, len);
+    ichor_file_start(owner, id, op, TEXT_OF(whose), TEXT_OF(name), body, len);
     uint64_t about[5];
     for (int i = 0; !ichor_net_next(owner, about, 5); i++) {
         // Files are done at once. Only a dialog may take its time.
@@ -99,7 +102,12 @@ static void file(uint64_t owner, uint32_t op, const char *name, const void *body
 static void files(void) {
     uint64_t app = ichor_net_open();
 #define F(op, name, body, status, want) file(app, op, name, body, strlen(body), status, want, strlen(want))
+    // An app that has written nothing has no folder yet. The other one keeps its empty folders
+    // from one run to the next.
+    const char *mine = whose;
+    whose = "com.ichorframework.check.new";
     F(LIST, "", "", 200, "");
+    whose = mine;
     F(READ, "a.txt", "", 404, "");
     F(WRITE, "a.txt", "first and long", 200, "");
     F(READ, "a.txt", "", 200, "first and long");
