@@ -98,3 +98,23 @@ test "an installer removes what it installed, the inner folders first" {
     assert s.contains("RMDir \"$$INSTDIR\\assets\\fonts\"\n  RMDir \"$$INSTDIR\\assets\"\n")
     assert !s.contains("RMDir /r") && !s.contains("@")
 }
+
+test "a Debian package has a name that Debian takes" {
+    let c = config("Notes")?
+    c.identifier = "com.Example.Notes"
+    c.bundle.copyright = "Me\nDepends: evil"
+    let s = ichor.cli.deb_control(c, "amd64", "libc6 (>= 2.39)")
+    assert s.starts_with("Package: com.example.notes\nVersion: 0.1.0\n")
+    assert !s.contains("\nDepends: evil") && s.contains("\nDepends: libc6 (>= 2.39)\n")
+}
+
+test "a Linux program is changed only where it names the folder for libraries" {
+    let bytes: Vec<u8> = []
+    for b in std.bytes.of_str("x\0/usr/local/lib/y\0/usr/local/lib\0z") { bytes.push(b) }
+    let twice = bytes.clone()
+    for b in bytes { twice.push(b) }
+    let before = twice.clone()
+    assert ichor.cli.look_beside(mut bytes)
+    assert (std.text.from_utf8(bytes) ?? "") == "x\0/usr/local/lib/y\0$$ORIGIN/../lib\0z"
+    assert !ichor.cli.look_beside(mut twice) && twice == before
+}

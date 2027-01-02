@@ -101,3 +101,30 @@ pub fn nsis_script(c: ichor.Config, files: [str], app: str, out: str) -> str {
     NSIS.replace("@FILES@", install).replace("@REMOVE@", remove).replace("@OUT@", nsis(out.replace("/", "\\"))).replace("@VERSION@", c.version)
         .replace("@ID@", c.identifier).replace("@COPYRIGHT@", nsis(c.bundle.copyright)).replace("@DOUBLED@", name.replace("&", "&&")).replace("@SHOWN@", name).replace("@NAME@", name)
 }
+
+/// An identifier is a good name for a package once it has no capitals.
+pub fn deb_name(c: ichor.Config) -> str { c.identifier.lower() }
+
+/// What Debian has to know. The app opens the recommended ones itself, and says so when one is missing.
+pub fn deb_control(c: ichor.Config, arch: str, needs: str) -> str {
+    let who = if c.bundle.copyright.trim().is_empty() { c.product_name.clone() } else { c.bundle.copyright.replace("\n", " ").replace("\r", " ") }
+    "Package: ${deb_name(c)}\nVersion: ${c.version}\nArchitecture: $arch\nMaintainer: $who\nSection: utils\nPriority: optional\nDepends: $needs\nRecommends: libcurl4t64 | libcurl4, libdbus-1-3, xdg-desktop-portal, libvulkan1, mesa-vulkan-drivers | vulkan-icd\nDescription: ${c.product_name}\n"
+}
+
+/// Makes a Linux program look for libraries in `lib` beside its own folder, in place of
+/// /usr/local/lib. Both are as long, so nothing else in the file moves. False when the program does
+/// not name that folder exactly once, and then it is left as it was.
+pub fn look_beside(mut program: Vec<u8>) -> bool {
+    let old = std.bytes.of_str("/usr/local/lib")
+    let new = std.bytes.of_str("$$ORIGIN/../lib")
+    let found: Vec<u64> = []
+    for at in 1..program.len() {
+        if program[at] != old[0] || program[at - 1] != 0 || at + old.len() >= program.len() || program[at + old.len()] != 0 { continue }
+        let same = true
+        for i in 0..old.len() { if program[at + i] != old[i] { same = false; break } }
+        if same { found.push(at) }
+    }
+    if found.len() != 1 || old.len() != new.len() { return false }
+    for i in 0..new.len() { program[found[0] + i] = new[i] }
+    true
+}

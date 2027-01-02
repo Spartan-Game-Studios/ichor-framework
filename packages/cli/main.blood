@@ -13,7 +13,8 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
 
 Targets: macos, linux, windows, ios-sim, ios, android, web. Some need a certain system.
 Without one, it is the system this runs on. --release builds with optimizations.
---installer also makes an installer: a .dmg for macos, or a Setup.exe for windows, which needs NSIS.
+--installer also makes an installer: a .dmg for macos, a .deb for linux (with dpkg-dev),
+or a Setup.exe for windows (with NSIS).
 
 Run it in the folder that has ichor.json.
 "
@@ -168,8 +169,10 @@ fn info() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fail
 }
 
 fn build(target: str, release: bool, installer: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
-    if installer && target != "windows" && target != "macos" { stop("there is no installer for $target yet")? }
-    if installer && target == "macos" && !(std.os.target() is .MacOs) { stop("a .dmg is made on macOS")? }
+    if installer {
+        if !is_one_of(target, ["macos", "linux", "windows"]) { stop("there is no installer for $target")? }
+        if target != "windows" && target != ichor.desktop_platform() { stop("an installer for $target is made on $target")? }
+    }
     let c = sync()?
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { if !exists(a.file) { stop("there is no ${a.file}, which ichor.json names")? } }
@@ -192,7 +195,10 @@ fn build(target: str, release: bool, installer: bool) needs { std.sys.Fs, std.sy
     }
     clear_hosts()?
     say("made $made\n")
-    if installer { say("made ${if target == "macos" { macos_installer(c, made)? } else { windows_installer(c, out)? }}\n") }
+    if installer {
+        let file = match target { "macos" => macos_installer(c, made)?, "linux" => linux_installer(c, made)?, _ => windows_installer(c, out)? }
+        say("made $file\n")
+    }
 }
 
 /// Takes the made host packages away again. While one is there it depends on the app, and Blood
@@ -255,9 +261,11 @@ fn desktop(c: ichor.Config, target: str, out: str, release: bool) -> str needs {
             let dir = "$out/${c.identifier}"
             fresh(dir)?
             folder("$dir/bin")?
-            write("$dir/share/applications/${c.identifier}.desktop", desktop_entry(c))?
+            write("$dir/share/applications/${c.identifier}.desktop", desktop_entry(c, "app"))?
             assets(c, "$dir/share/app")?
             blood(c.build.entry, "$dir/bin/app", [], release)?
+            bring_wgpu(dir)?
+            let _ = run("chmod", ["-R", "u=rwX,go=rX", dir.clone()])?
             dir
         }
     }
@@ -268,6 +276,47 @@ fn assets(c: ichor.Config, to: str) needs { std.sys.Fs } fails { Stop } {
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { copy(a.file, "$to/${a.file}")? }
     }
+}
+
+/// Blood's `ui` draws with this library, which no Linux has by itself, so it goes into `lib` beside
+/// the program. Blood makes the program look in /usr/local/lib and takes no other folder from a
+/// package, so this changes it in the finished program.
+fn bring_wgpu(dir: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    for line in run("ldd", ["$dir/bin/app"])?.lines() {
+        let words = line.trim().split(" ")
+        if (words.get(0) ?? "") != "libwgpu_native.so" { continue }
+        let from = words.get(2) ?? ""
+        if !from.starts_with("/") { stop("the app needs libwgpu_native.so, which is not on this computer")? }
+        copy(from, "$dir/lib/libwgpu_native.so")?
+        let app = "$dir/bin/app"
+        let bytes = std.sys.Fs.read(app) catch { _ => { fail Stop { why: "cannot read $app" } } }
+        if !look_beside(mut bytes) { stop("cannot make $app look for its own library")? }
+        try { std.sys.Fs.write(app, bytes)? } catch { _ => stop("cannot write $app")? }
+        let _ = run("chmod", ["755", app])?
+    }
+}
+
+/// A package for Debian, Ubuntu and what comes from them, of the app in the folder `app`.
+fn linux_installer(c: ichor.Config, app: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let dir = "target/ichor/linux-installer"
+    fresh("$dir/root/usr/lib")?
+    let home = "/usr/lib/${c.identifier}"
+    let _ = run("cp", ["-R", app.clone(), "$dir/root$home"])?
+    try { std.sys.Fs.remove_tree("$dir/root$home/share/applications")? } catch { _ => stop("cannot change $dir/root")? }
+    write("$dir/root/usr/share/applications/${c.identifier}.desktop", desktop_entry(c, "$home/bin/app"))?
+    // Debian's own tool says which packages have the libraries, and how new they must be.
+    write("$dir/debian/control", "Source: app\n\nPackage: app\nArchitecture: any\n")?
+    let found = run("sh", ["-c", "cd \"$$1\" && dpkg-shlibdeps -O --ignore-missing-info \"root$$2/bin/app\"", "sh", dir.clone(), home.clone()])?
+    let needs = ""
+    for line in found.lines() { if line.starts_with("shlibs:Depends=") { needs = line[15..line.len()].clone() } }
+    if needs.is_empty() { stop("dpkg-shlibdeps did not say what the app needs")? }
+    let arch = run("dpkg", ["--print-architecture"])?.trim().clone()
+    write("$dir/root/DEBIAN/control", deb_control(c, arch, needs))?
+    let _ = run("chmod", ["-R", "u=rwX,go=rX", "$dir/root"])?
+    let out = "$dir/${deb_name(c)}_${c.version}_$arch.deb"
+    let _ = run("dpkg-deb", ["--root-owner-group", "--build", "$dir/root", out.clone()])?
+    for rest in ["root", "debian"] { try { std.sys.Fs.remove_tree("$dir/$rest")? } catch { _ => stop("cannot empty $dir/$rest")? } }
+    out
 }
 
 /// A disk image with the app beside the Applications folder, to drag it there.

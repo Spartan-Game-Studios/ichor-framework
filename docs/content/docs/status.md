@@ -17,6 +17,14 @@ Ichor is 0.4, on a language that is itself before its first stable release. Expe
 "Used" means typing into the field, a command that is allowed, one that is refused, and a plugin whose answer comes back as
 an event.
 
+## Installers
+
+| Platform | What was tried |
+|---|---|
+| macOS | The disk image opened, and the app in it run on the computer that made it |
+| Windows | In CI on Windows Server 2025: installed, opened from the Start menu, not replaced while open, replaced, uninstalled |
+| Debian 13, Ubuntu 24.04 | In containers without anything for it: installed, started on a virtual display, removed |
+
 ## Fonts, images and requests
 
 | Platform | What was tried |

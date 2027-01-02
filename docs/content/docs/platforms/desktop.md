@@ -9,7 +9,7 @@ and a macOS app [on Linux](#macos-apps-from-linux). The [builder image](docker.m
 | System | `ichor build` makes | Needs |
 |---|---|---|
 | macOS 15 or later | `Name.app`, signed for this computer only | Xcode or its command line tools |
-| Linux | A folder with `bin/app`, `share/app` and a `.desktop` file | What Blood's `ui` package links |
+| Linux | A folder with `bin/app`, `lib`, `share/app` and a `.desktop` file | What Blood's `ui` package links |
 | Windows | A folder with `Name.exe` and `assets` | What Blood's `ui` package links |
 
 `bundle.icon` in [the settings](../reference/config.md) is for macOS.
@@ -58,6 +58,19 @@ ichor build macos --release --installer
 
 On macOS this makes `target/ichor/macos-installer/Name 0.1.0.dmg`, with the app and a link to the Applications folder to drag it to.
 The app in it is signed for this computer only, so macOS stops it on others until you sign it and have Apple notarize it.
+
+## A Debian package
+
+```sh
+ichor build linux --release --installer
+```
+
+This makes `target/ichor/linux-installer/com.example.name_0.1.0_amd64.deb` for Debian, Ubuntu and what comes from them. It needs `dpkg-dev`.
+The package names the system's libraries that the app needs. They are at least as new as those of the computer that builds it, so build
+on the oldest system that you support.
+
+The app brings `libwgpu_native.so` along, which Blood's `ui` draws with and no Linux has. [wgpu-native](https://github.com/gfx-rs/wgpu-native)
+is under the MIT and Apache 2.0 licences, which ask you to pass on their text.
 
 ## A Windows installer
 

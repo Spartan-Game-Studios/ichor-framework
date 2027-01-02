@@ -204,8 +204,8 @@ int32_t __isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t m
 }
 "
 
-pub fn desktop_entry(c: ichor.Config) -> str {
-    "[Desktop Entry]\nType=Application\nName=${c.product_name}\nExec=app\nIcon=${c.identifier}\nCategories=Utility;\nTerminal=false\n"
+pub fn desktop_entry(c: ichor.Config, program: str) -> str {
+    "[Desktop Entry]\nType=Application\nName=${c.product_name}\nExec=$program\nIcon=${c.identifier}\nCategories=Utility;\nTerminal=false\n"
 }
 
 pub const IOS_MAIN: str = r#"// Made by `ichor build`. Do not edit.

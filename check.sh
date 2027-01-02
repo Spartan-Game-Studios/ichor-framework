@@ -98,7 +98,8 @@ macos() {
 
 linux() {
     cd examples/hello
-    "$cli" build linux
+    if has dpkg-shlibdeps; then "$cli" build linux --installer; else "$cli" build linux; fi
+    test -s target/ichor/linux/com.ichorframework.hello/lib/libwgpu_native.so
     # It has to be still running when the time is up, which `timeout` reports as 124.
     local code=0
     xvfb-run -a timeout 8 target/ichor/linux/com.ichorframework.hello/bin/app || code=$?
