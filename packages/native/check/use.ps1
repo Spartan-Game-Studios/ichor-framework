@@ -97,7 +97,7 @@ try {
     Click 'Greet' 'Button'
     Says 'Hello, Hermes.*'
     Click 'Open the vault' 'Button'
-    Says '*not allowed*'
+    Says '*does not have the permission allow-open-vault'
     Click 'Add one' 'Button'
     Click 'Add one' 'Button'
     Says 'Count: 2'
