@@ -1,7 +1,7 @@
 /// The `ichor` program: makes, runs and bundles apps.
 Package {
     name: "ichor.cli"
-    version: "0.4.0"
+    version: "0.4.1"
     entry: "ichor.cli.main"
     caps: [.Fs, .Process, .Env, .Stdio]
     deps: [Dep { name: "ichor", caps: [] }]

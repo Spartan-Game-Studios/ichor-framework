@@ -2,7 +2,7 @@
 /// system. The CLI compiles the files for phones into an app.
 Package {
     name: "ichor.native"
-    version: "0.4.0"
+    version: "0.4.1"
     caps: []
     deps: [
         Dep { name: "ichor" }
