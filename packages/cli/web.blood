@@ -18,7 +18,7 @@ Package {
         Dep { name: \"abi\", source: .Blood }
     ]
     ffi: Ffi {
-        symbols: [\"open_surface\", \"close_surface\", \"step_surface\", \"edit_surface\", \"read_surface_*\", \"ichor_fetch\", \"ichor_fetched\", \"ichor_image\", \"ichor_measure\"]
+        symbols: [\"open_surface\", \"close_surface\", \"step_surface\", \"edit_surface\", \"read_surface_*\", \"ichor_fetch\", \"ichor_fetched\", \"ichor_file\", \"ichor_answered\", \"ichor_image\", \"ichor_measure\"]
         common: Link { ld_flags: [\"--allow-undefined\"] }
     }
 }
@@ -63,6 +63,8 @@ extern service Browser {
     fn measure(face: u32, size: f32, text: [u8], mut widths: [f32]) = \"ichor_measure\"
     /// Starts JavaScript's fetch. The answer comes to ichor_fetched.
     fn fetch(head: [u8], body: [u8]) = \"ichor_fetch\"
+    /// Uses a file or opens a dialog. The answer comes to ichor_answered.
+    fn file(head: [u8], body: [u8]) = \"ichor_file\"
     /// Shows a file or the bytes of one under a number. With neither, forgets it.
     fn image(id: u32, file: [u8], bytes: [u8]) = \"ichor_image\"
 }
@@ -115,6 +117,10 @@ fn send(mut s: State) needs { Browser } {
     let out = ichor.Host.outbox(mut s.model)
     for p in out.images { Browser.image(p.id, std.bytes.of_str(p.file), p.bytes.view_of()) }
     for o in out.requests { Browser.fetch(std.bytes.of_str(o.head()), o.request.body.view_of()) }
+    for f in out.files {
+        let (op, name, bytes) = f.call.parts()
+        Browser.file(std.bytes.of_str(std.json.encode(ichor.FileHead { id: f.id, op, app: f.app.clone(), name })), bytes.view_of())
+    }
 }
 
 @export(\"ichor_fetched\")
@@ -124,6 +130,17 @@ pub fn ichor_fetched(handle: u64, head: [u8], body: [u8]) -> bool needs { Browse
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     if ichor.Host.fetched(s.model, move r) is .Some(msg) { ui.dispatch(mut s.surface.win, mut s.model, msg) }
+    send(mut s)
+    true
+}
+
+@export(\"ichor_answered\")
+pub fn ichor_answered(handle: u64, head: [u8], body: [u8]) -> bool needs { Browser } {
+    let text = try { std.text.from_utf8_slice(head)?.clone() } catch { _ => { return false } }
+    let .Some(a) = ichor.FileAnswer.from_head(text, body.to_vec()) else { return false }
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if ichor.Host.answered(s.model, move a) is .Some(msg) { ui.dispatch(mut s.surface.win, mut s.model, msg) }
     send(mut s)
     true
 }
@@ -242,6 +259,108 @@ const imports = {
     const body = bytes(bodyAt, bodyLen).slice()
     answer(head, body)
   },
+
+  // Uses a file or opens a dialog. The app checked the permission and the name already.
+  ichor_file(headAt, headLen, bodyAt, bodyLen) {
+    const call = JSON.parse(decoder.decode(bytes(headAt, headLen)))
+    const body = bytes(bodyAt, bodyLen).slice()
+    // A dialog only opens while the browser still counts the click. Files go in the order of the calls.
+    if (call.op === OPEN || call.op === SAVE) fileAnswer(call, call.op === OPEN ? pick(call.name) : download(call.name, body))
+    else {
+      const done = files.then(() => useFile(call, body))
+      files = done.catch(() => {})
+      fileAnswer(call, done)
+    }
+  },
+}
+
+const READ = 1, WRITE = 2, REMOVE = 3, LIST = 4, OPEN = 5, SAVE = 6
+const DONE = 200, CANCELLED = 204, MISSING = 404
+const MOST = 64 * 1024 * 1024
+let files = Promise.resolve()
+let store = null
+
+const result = request => new Promise((yes, no) => {
+  request.onsuccess = () => yes(request.result)
+  request.onerror = () => no(request.error)
+})
+
+// The app's files, each under its whole name.
+function database(app) {
+  return store ??= new Promise((yes, no) => {
+    const r = indexedDB.open(`ichor:${app}`, 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('files')
+    r.onsuccess = () => yes(r.result)
+    r.onerror = () => { store = null; no(r.error) }
+  })
+}
+
+async function useFile({ op, app, name }, body) {
+  const db = await database(app)
+  const change = db.transaction('files', op === READ || op === LIST ? 'readonly' : 'readwrite', { durability: 'strict' })
+  const all = change.objectStore('files')
+  const ended = new Promise((yes, no) => {
+    change.oncomplete = yes
+    change.onerror = change.onabort = () => no(change.error ?? Error('the file could not be used'))
+  })
+  ended.catch(() => {})
+  const inside = folder => result(all.getAllKeys(folder ? IDBKeyRange.bound(`${folder}/`, `${folder}0`, false, true) : undefined))
+  let status = DONE, out = new Uint8Array(0)
+  if (op === LIST) {
+    const names = new Set()
+    for (const key of await inside(name)) {
+      const rest = key.slice(name ? name.length + 1 : 0), slash = rest.indexOf('/')
+      names.add(slash < 0 ? rest : rest.slice(0, slash + 1))
+    }
+    out = encoder.encode([...names].join('\n'))
+  } else {
+    // The same rules as a disk: a name is a file or a folder.
+    if ((await inside(name)).length) throw Error('that is a folder')
+    if (op === WRITE) {
+      const parts = name.split('/')
+      for (let i = 1; i < parts.length; i++) if (await result(all.count(parts.slice(0, i).join('/')))) throw Error(`${parts.slice(0, i).join('/')} is a file`)
+      all.put(body, name)
+    } else if (!await result(all.count(name))) status = MISSING
+    else if (op === READ) out = new Uint8Array(await result(all.get(name)))
+    else all.delete(name)
+  }
+  await ended
+  return { status, name, body: out }
+}
+
+function pick(extensions) {
+  return new Promise((yes, no) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = extensions.split('\n').filter(Boolean).map(e => `.${e}`).join(',')
+    input.hidden = true
+    input.oncancel = () => { input.remove(); yes({ status: CANCELLED }) }
+    input.onchange = () => {
+      const file = input.files[0]
+      input.remove()
+      if (!file) yes({ status: CANCELLED })
+      else if (file.size > MOST) no(Error('the file is larger than 64 MB'))
+      else file.arrayBuffer().then(b => yes({ status: DONE, name: file.name, body: new Uint8Array(b) }), no)
+    }
+    document.body.append(input)
+    input.click()
+  })
+}
+
+// A page cannot ask where. The browser does, or puts it with the downloads.
+async function download(name, body) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([body], { type: 'application/octet-stream' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+  return { status: DONE, name }
+}
+
+async function fileAnswer({ id, op, name }, work) {
+  let a
+  try { a = await work } catch (err) { a = { status: 0, name, error: String(err?.message ?? err) || 'the file could not be used' } }
+  deliver('ichor_answered', { id, op, status: a.status, name: a.name ?? '', error: a.error ?? '' }, a.body ?? new Uint8Array(0))
 }
 
 const images = new Map()
@@ -321,11 +440,16 @@ async function answer({ id, url, method, headers }, sent) {
   } catch (err) {
     error = String(err?.message ?? err) || 'the request failed'
   }
+  deliver('ichor_fetched', { id, status, headers: names, error }, body)
+}
+
+// Gives an answer to the app, which then draws.
+function deliver(to, about, body) {
   if (closed()) return
   try {
-    const head = encoder.encode(JSON.stringify({ id, status, headers: names, error }))
+    const head = encoder.encode(JSON.stringify(about))
     const [h, b] = [put(head), put(body)]
-    call(() => app.ichor_fetched(surface, h, head.length, b, body.length))
+    call(() => app[to](surface, h, head.length, b, body.length))
     take(h, head.length)
     take(b, body.length)
   } catch (err) {

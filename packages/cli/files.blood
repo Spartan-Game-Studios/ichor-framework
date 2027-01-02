@@ -161,8 +161,8 @@ pub fn android_manifest(c: ichor.Config) -> str {
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"${c.identifier}\" android:versionCode=\"${c.version_code()}\" android:versionName=\"${c.version}\">
     <uses-sdk android:minSdkVersion=\"28\" android:targetSdkVersion=\"34\" />$internet
-    <application android:label=\"${xml(c.product_name)}\" android:hasCode=\"false\"$clear android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">
-        <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|screenLayout|keyboardHidden|uiMode|density\" android:windowSoftInputMode=\"adjustResize\">
+    <application android:label=\"${xml(c.product_name)}\" android:hasCode=\"true\"$clear android:theme=\"@android:style/Theme.DeviceDefault.NoActionBar\">
+        <activity android:name=\"com.ichorframework.IchorActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|screenLayout|keyboardHidden|uiMode|density\" android:windowSoftInputMode=\"adjustResize\">
             <meta-data android:name=\"android.app.lib_name\" android:value=\"app\" />
             <intent-filter>
                 <action android:name=\"android.intent.action.MAIN\" />

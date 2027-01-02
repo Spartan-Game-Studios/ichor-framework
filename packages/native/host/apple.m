@@ -1,6 +1,13 @@
-// macOS and iOS: NSURLSession.
+// macOS and iOS: NSURLSession, and the system's panels for files.
 #import <Foundation/Foundation.h>
-#include "ichor_native.h"
+#import <TargetConditionals.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
+#import <AppKit/AppKit.h>
+#endif
+#include "ichor_files.h"
 
 @interface IchorTask : NSObject
 @property(nonatomic) IchorAnswer *answer;
@@ -130,3 +137,125 @@ ICHOR_EXPORT uint64_t ichor_asset_read(const uint8_t *file, size_t len, uint8_t 
         return data.length;
     }
 }
+
+static bool ichor_data_folder(const char *app, char out[ICHOR_PATH]) {
+    @autoreleasepool {
+        NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+        const char *path = [base stringByAppendingPathComponent:@(app)].fileSystemRepresentation;
+        int n = path ? snprintf(out, ICHOR_PATH, "%s", path) : -1;
+        return n > 0 && n < ICHOR_PATH;
+    }
+}
+
+static NSArray<UTType *> *types(const char *extensions) {
+    NSMutableArray<UTType *> *all = [NSMutableArray array];
+    for (NSString *e in [@(extensions) componentsSeparatedByString:@"\n"]) {
+        UTType *t = e.length ? [UTType typeWithFilenameExtension:e] : nil;
+        if (t) [all addObject:t];
+    }
+    return all;
+}
+
+#if TARGET_OS_IOS
+// Keeps itself until the picker is gone, which only has a weak delegate.
+@interface IchorPicker : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic) IchorAnswer *answer;
+@property(nonatomic) int op;
+@property(nonatomic) NSURL *draft;
+@property(nonatomic) IchorPicker *self_;
+@end
+
+@implementation IchorPicker
+- (void)finish {
+    if (_draft) [NSFileManager.defaultManager removeItemAtURL:_draft.URLByDeletingLastPathComponent error:nil];
+    _answer = NULL;
+    _self_ = nil;
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)picker;
+    IchorAnswer *a = _answer;
+    if (!a) return;
+    NSURL *url = urls.firstObject;
+    if (!url) ichor_done(a, ICHOR_CANCELLED);
+    else if (_op == ICHOR_OPEN) ichor_picked(a, ICHOR_OPEN, url.fileSystemRepresentation, NULL, 0);
+    else {
+        // The picker has put the draft there itself.
+        const char *name = url.lastPathComponent.UTF8String;
+        (void)ichor_add(&a->headers, name, strlen(name));
+        ichor_done(a, ICHOR_DONE);
+    }
+    [self finish];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker {
+    (void)picker;
+    if (!_answer) return;
+    ichor_done(_answer, ICHOR_CANCELLED);
+    [self finish];
+}
+@end
+
+static UIViewController *front(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            UIViewController *c = w.rootViewController;
+            if (!c || w.hidden) continue;
+            while (c.presentedViewController) c = c.presentedViewController;
+            return c;
+        }
+    }
+    return nil;
+}
+
+static void ichor_dialog(IchorAnswer *a, int op, const char *name, const uint8_t *body, size_t len) {
+    IchorPicker *p = [IchorPicker new];
+    p.answer = a;
+    p.op = op;
+    NSArray<UTType *> *kinds = nil;
+    if (op == ICHOR_OPEN) {
+        kinds = types(name);
+        if (!kinds.count) kinds = @[UTTypeItem];
+    } else {
+        NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+        NSError *why = nil;
+        p.draft = [folder URLByAppendingPathComponent:@(name) isDirectory:NO];
+        if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&why] ||
+            ![[NSData dataWithBytes:body length:len] writeToURL:p.draft options:0 error:&why]) {
+            ichor_failed(a, why.localizedDescription.UTF8String);
+            [p finish];
+            return;
+        }
+    }
+    // Later, because a touch is being handled now.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *on = front();
+        if (!on) { ichor_failed(a, "there is no window for the dialog"); [p finish]; return; }
+        UIDocumentPickerViewController *picker = op == ICHOR_OPEN
+            ? [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:kinds asCopy:YES]
+            : [[UIDocumentPickerViewController alloc] initForExportingURLs:@[p.draft] asCopy:YES];
+        picker.delegate = p;
+        p.self_ = p;
+        [on presentViewController:picker animated:YES completion:nil];
+    });
+}
+#else
+static void ichor_dialog(IchorAnswer *a, int op, const char *name, const uint8_t *body, size_t len) {
+    NSString *offer = @(name);
+    NSArray<UTType *> *kinds = op == ICHOR_OPEN ? types(name) : nil;
+    NSData *data = op == ICHOR_SAVE ? [NSData dataWithBytes:body length:len] : nil;
+    // Later, because an event is being handled now.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSSavePanel *panel = op == ICHOR_OPEN ? [NSOpenPanel openPanel] : [NSSavePanel savePanel];
+        if (!NSApp || !panel) { ichor_failed(a, "there is no window for the dialog"); return; }
+        if (op == ICHOR_SAVE) panel.nameFieldStringValue = offer;
+        if (kinds.count) panel.allowedContentTypes = kinds;
+        void (^ended)(NSModalResponse) = ^(NSModalResponse r) {
+            if (r == NSModalResponseOK && panel.URL) ichor_picked(a, op, panel.URL.fileSystemRepresentation, data.bytes, data.length);
+            else ichor_done(a, ICHOR_CANCELLED);
+        };
+        NSWindow *on = NSApp.keyWindow ?: NSApp.mainWindow;
+        if (on && !on.attachedSheet) [panel beginSheetModalForWindow:on completionHandler:ended];
+        else [panel beginWithCompletionHandler:ended];
+    });
+}
+#endif

@@ -95,6 +95,7 @@ pub struct Outbox {
     fonts: Vec<FontFile> = []
     images: Vec<Picture> = []
     requests: Vec<Outgoing> = []
+    files: Vec<FileRequest> = []
 }
 
 priv fn outbox_of(assets: AssetsConfig) -> Outbox {
@@ -110,4 +111,6 @@ pub trait Host<Msg> {
     fn outbox(mut m: Self) -> Outbox
     /// The message that brings an answer to `on`. An app that never fetches has `.None`.
     fn fetched(m: Self, move response: Response) -> Option<Msg>
+    /// The message that brings the answer of a file or a dialog to `on`.
+    fn answered(_m: Self, move _answer: FileAnswer) -> Option<Msg> { .None }
 }

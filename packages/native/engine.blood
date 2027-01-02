@@ -9,6 +9,8 @@ pub extern service System {
     fn next(owner: u64, mut out: [u64]) -> bool = "ichor_net_next"
     fn take(owner: u64, mut headers: [u8], mut body: [u8], mut error: [u8]) -> bool = "ichor_net_take"
     fn asset_path(file: [u8], mut out: [u8]) -> u64 = "ichor_asset_path"
+    /// Uses a file or opens a dialog. The answer comes like one of `start`, with the name as its headers.
+    fn file(owner: u64, id: u64, op: u32, app: [u8], name: [u8], body: [u8]) = "ichor_file_start"
     fn asset_read(file: [u8], mut out: [u8]) -> u64 = "ichor_asset_read"
 }
 
@@ -16,6 +18,10 @@ pub struct Engine {
     priv owner: u64 = 0
     /// Requests without an answer.
     priv waiting: u64 = 0
+    /// Files have an owner of their own, which tells their answers from those of requests.
+    priv files: u64 = 0
+    /// The number and the kind of each call without an answer.
+    priv calls: Vec<(u64, u32)> = []
     /// How many images the window has. It numbers them from 1.
     priv placed: u32 = 0
 }
@@ -88,6 +94,12 @@ priv fn Engine.do_all(mut e: Engine, move out: ichor.Outbox, handle: u64) -> boo
         System.start(e.owner, o.id, std.bytes.of_str(r.method), std.bytes.of_str(r.url), std.bytes.of_str(header_lines(r.headers)), r.body.view_of())
         e.waiting += 1
     }
+    for f in out.files {
+        if e.files == 0 { e.files = System.open() }
+        let (op, name, bytes) = f.call.parts()
+        e.calls.push((f.id, op))
+        System.file(e.files, f.id, op, std.bytes.of_str(f.app), std.bytes.of_str(name), bytes.view_of())
+    }
     changed
 }
 
@@ -106,16 +118,35 @@ priv fn Engine.answer(mut e: Engine) -> Option<ichor.Response> needs { System } 
     })
 }
 
+priv fn Engine.file_answer(mut e: Engine) -> Option<ichor.FileAnswer> needs { System } {
+    if e.calls.is_empty() { return .None }
+    let about: [u64; 5] = [0, 0, 0, 0, 0]
+    if !System.next(e.files, mut about) { return .None }
+    let name = Vec.filled<u8>(about[2], 0)
+    let body = Vec.filled<u8>(about[3], 0)
+    let error = Vec.filled<u8>(about[4], 0)
+    if !System.take(e.files, mut name[0u64..about[2]], mut body[0u64..about[3]], mut error[0u64..about[4]]) { return .None }
+    let op: u32 = 0
+    let rest: Vec<(u64, u32)> = []
+    for c in e.calls { if c.0 == about[0] { op = c.1 } else { rest.push((c.0, c.1)) } }
+    e.calls = rest
+    .Some(ichor.FileAnswer.of(about[0], op, about[1].to_u32(), std.text.from_utf8_lossy(name.view_of()), move body, std.text.from_utf8_lossy(error.view_of())))
+}
+
 /// Does what waits and dispatches the answers that came. A host calls it with the window's handle
 /// before every frame. True while the app waits for an answer, so that the host comes back soon.
 pub fn Engine.pump<A: ui.App<Msg> + ichor.Host<Msg>, Msg: std.Clone>(
     mut e: Engine, mut scene: ui.Scene<Msg>, mut app: A, handle: u64,
 ) -> bool needs { ui.WindowHost, System } {
-    if handle == 0 { return e.waiting > 0 }
+    if handle == 0 { return e.waiting > 0 || !e.calls.is_empty() }
     if e.do_all(ichor.Host.outbox(mut app), handle) { scene.invalidate() }
     while e.answer() is .Some(r) {
         if ichor.Host.fetched(app, move r) is .Some(msg) { ui.dispatch(mut scene, mut app, msg) }
         if e.do_all(ichor.Host.outbox(mut app), handle) { scene.invalidate() }
     }
-    e.waiting > 0
+    while e.file_answer() is .Some(a) {
+        if ichor.Host.answered(app, move a) is .Some(msg) { ui.dispatch(mut scene, mut app, msg) }
+        if e.do_all(ichor.Host.outbox(mut app), handle) { scene.invalidate() }
+    }
+    e.waiting > 0 || !e.calls.is_empty()
 }

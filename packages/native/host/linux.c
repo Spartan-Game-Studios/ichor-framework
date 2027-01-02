@@ -1,10 +1,9 @@
 // Linux: libcurl, which nearly every desktop has. It is opened when the first request starts, so that
-// an app also runs without it and does not need its headers to build.
+// an app also runs without it and does not need its headers to build. Dialogs are those of the desktop,
+// through its portal, and libdbus is opened in the same way.
 #define _GNU_SOURCE
 #include <dlfcn.h>
-#include <limits.h>
-#include <unistd.h>
-#include "ichor_native.h"
+#include "ichor_files.h"
 
 // From curl/curl.h, whose numbers never change.
 enum {
@@ -180,4 +179,246 @@ uint64_t ichor_asset_path(const uint8_t *file, size_t len, uint8_t *out, size_t 
 uint64_t ichor_asset_read(const uint8_t *file, size_t len, uint8_t *out, size_t cap) {
     char path[PATH_MAX];
     return asset(file, len, path) ? ichor_read(fopen(path, "rb"), out, cap) : 0;
+}
+
+static bool ichor_data_folder(const char *app, char out[ICHOR_PATH]) {
+    const char *base = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    int n = base && base[0] == '/' ? snprintf(out, ICHOR_PATH, "%s/%s", base, app)
+          : home && home[0] == '/' ? snprintf(out, ICHOR_PATH, "%s/.local/share/%s", home, app) : -1;
+    return n > 0 && n < ICHOR_PATH;
+}
+
+// From dbus/dbus.h, whose layout never changes.
+typedef struct Iter { void *at[16]; } Iter;
+typedef struct Trouble { const char *name, *message; unsigned bits; void *more; } Trouble;
+
+static struct {
+    void (*error_init)(Trouble *);
+    void (*error_free)(Trouble *);
+    void *(*bus_get_private)(int, Trouble *);
+    const char *(*unique_name)(void *);
+    void (*add_match)(void *, const char *, Trouble *);
+    void (*exit_on_disconnect)(void *, unsigned);
+    void (*close)(void *);
+    void (*unref)(void *);
+    unsigned (*read_write)(void *, int);
+    void *(*pop)(void *);
+    void *(*call)(void *, void *, int, Trouble *);
+    void *(*new_call)(const char *, const char *, const char *, const char *);
+    void (*message_unref)(void *);
+    unsigned (*is_signal)(void *, const char *, const char *);
+    unsigned (*has_path)(void *, const char *);
+    void (*append)(void *, Iter *);
+    unsigned (*basic)(Iter *, int, const void *);
+    unsigned (*open)(Iter *, int, const char *, Iter *);
+    unsigned (*shut)(Iter *, Iter *);
+    unsigned (*init)(void *, Iter *);
+    int (*type)(Iter *);
+    void (*recurse)(Iter *, Iter *);
+    void (*get)(Iter *, void *);
+    unsigned (*next)(Iter *);
+    bool ok;
+} dbus;
+
+static void open_dbus(void) {
+    void *lib = dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return;
+    struct { void *to; const char *name; } all[] = {
+        {&dbus.error_init, "dbus_error_init"}, {&dbus.error_free, "dbus_error_free"}, {&dbus.bus_get_private, "dbus_bus_get_private"},
+        {&dbus.unique_name, "dbus_bus_get_unique_name"}, {&dbus.add_match, "dbus_bus_add_match"},
+        {&dbus.exit_on_disconnect, "dbus_connection_set_exit_on_disconnect"}, {&dbus.close, "dbus_connection_close"}, {&dbus.unref, "dbus_connection_unref"},
+        {&dbus.read_write, "dbus_connection_read_write"}, {&dbus.pop, "dbus_connection_pop_message"},
+        {&dbus.call, "dbus_connection_send_with_reply_and_block"}, {&dbus.new_call, "dbus_message_new_method_call"}, {&dbus.message_unref, "dbus_message_unref"},
+        {&dbus.is_signal, "dbus_message_is_signal"}, {&dbus.has_path, "dbus_message_has_path"}, {&dbus.append, "dbus_message_iter_init_append"},
+        {&dbus.basic, "dbus_message_iter_append_basic"}, {&dbus.open, "dbus_message_iter_open_container"}, {&dbus.shut, "dbus_message_iter_close_container"},
+        {&dbus.init, "dbus_message_iter_init"}, {&dbus.type, "dbus_message_iter_get_arg_type"}, {&dbus.recurse, "dbus_message_iter_recurse"},
+        {&dbus.get, "dbus_message_iter_get_basic"}, {&dbus.next, "dbus_message_iter_next"},
+    };
+    dbus.ok = true;
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+        void *f = dlsym(lib, all[i].name);
+        memcpy(all[i].to, &f, sizeof f);
+        if (!f) dbus.ok = false;
+    }
+    int (*threads)(void) = NULL;
+    *(void **)&threads = dlsym(lib, "dbus_threads_init_default");
+    if (!threads || !threads()) dbus.ok = false;
+}
+
+typedef struct Dialog {
+    IchorAnswer *answer;
+    int op;
+    char *name;
+    uint8_t *body;
+    size_t len;
+} Dialog;
+
+static void text_option(Iter *options, const char *key, const char *value) {
+    Iter pair, v;
+    dbus.open(options, 'e', NULL, &pair);
+    dbus.basic(&pair, 's', &key);
+    dbus.open(&pair, 'v', "s", &v);
+    dbus.basic(&v, 's', &value);
+    dbus.shut(&pair, &v);
+    dbus.shut(options, &pair);
+}
+
+// One filter with every extension, in small and in large letters.
+static void filter_option(Iter *options, const char *extensions) {
+    Iter pair, v, filters, filter, globs, glob;
+    const char *key = "filters";
+    dbus.open(options, 'e', NULL, &pair);
+    dbus.basic(&pair, 's', &key);
+    dbus.open(&pair, 'v', "a(sa(us))", &v);
+    dbus.open(&v, 'a', "(sa(us))", &filters);
+    dbus.open(&filters, 'r', NULL, &filter);
+    char title[512] = "";
+    for (const char *at = extensions; *at;) {
+        size_t n = strcspn(at, "\n"), used = strlen(title);
+        if (used + n + 4 < sizeof title) snprintf(title + used, sizeof title - used, "%s*.%.*s", used ? ", " : "", (int)n, at);
+        at += n + (at[n] != 0);
+    }
+    const char *shown = title;
+    dbus.basic(&filter, 's', &shown);
+    dbus.open(&filter, 'a', "(us)", &globs);
+    for (const char *at = extensions; *at;) {
+        size_t n = strcspn(at, "\n");
+        for (int large = 0; large < 2; large++) {
+            char pattern[64];
+            snprintf(pattern, sizeof pattern, "*.%.*s", (int)n, at);
+            for (char *c = pattern; *c; c++) if (large ? *c >= 'a' && *c <= 'z' : *c >= 'A' && *c <= 'Z') *c ^= 32;
+            const char *p = pattern;
+            uint32_t kind = 0;
+            dbus.open(&globs, 'r', NULL, &glob);
+            dbus.basic(&glob, 'u', &kind);
+            dbus.basic(&glob, 's', &p);
+            dbus.shut(&globs, &glob);
+        }
+        at += n + (at[n] != 0);
+    }
+    dbus.shut(&filter, &globs);
+    dbus.shut(&filters, &filter);
+    dbus.shut(&v, &filters);
+    dbus.shut(&pair, &v);
+    dbus.shut(options, &pair);
+}
+
+static int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
+
+// The path in `file:///a%20b`.
+static bool path_of(const char *uri, char out[ICHOR_PATH]) {
+    if (strncmp(uri, "file://", 7)) return false;
+    uri = strchr(uri + 7, '/');
+    size_t n = 0;
+    for (; uri && *uri; n++) {
+        if (n + 1 >= ICHOR_PATH) return false;
+        int high = uri[0] == '%' ? hex(uri[1]) : -1, low = high >= 0 ? hex(uri[2]) : -1;
+        if (high >= 0 && low >= 0) { out[n] = (char)(high * 16 + low); uri += 3; }
+        else out[n] = *uri++;
+        if (!out[n]) return false;
+    }
+    out[n] = 0;
+    return n > 0;
+}
+
+// Reads what the portal says at the end: 0 and the files, or 1 when the person closed it.
+static uint32_t read_response(void *m, char path[ICHOR_PATH]) {
+    Iter i, results, pair, v, uris;
+    uint32_t code = 2;
+    if (!dbus.init(m, &i) || dbus.type(&i) != 'u') return 2;
+    dbus.get(&i, &code);
+    if (code || !dbus.next(&i) || dbus.type(&i) != 'a') return code;
+    for (dbus.recurse(&i, &results); dbus.type(&results) == 'e'; dbus.next(&results)) {
+        const char *key = "", *uri = "";
+        dbus.recurse(&results, &pair);
+        dbus.get(&pair, &key);
+        if (strcmp(key, "uris") || !dbus.next(&pair) || dbus.type(&pair) != 'v') continue;
+        dbus.recurse(&pair, &v);
+        if (dbus.type(&v) != 'a') continue;
+        dbus.recurse(&v, &uris);
+        if (dbus.type(&uris) != 's') continue;
+        dbus.get(&uris, &uri);
+        return path_of(uri, path) ? 0 : 2;
+    }
+    return 2;
+}
+
+static void *ask(void *arg) {
+    Dialog *d = arg;
+    IchorAnswer *a = d->answer;
+    Trouble why;
+    dbus.error_init(&why);
+    void *bus = dbus.bus_get_private(0, &why);
+    void *reply = NULL;
+    if (bus) {
+        dbus.exit_on_disconnect(bus, 0);
+        // The answer comes as a signal, on a path that is known before, so that it cannot be missed.
+        static uint64_t turns;
+        ichor_enter();
+        uint64_t turn = ++turns;
+        ichor_leave();
+        char token[32], sender[128], path[256], match[512];
+        snprintf(token, sizeof token, "ichor%llu", (unsigned long long)turn);
+        snprintf(sender, sizeof sender, "%s", dbus.unique_name(bus) + 1);
+        for (char *c = sender; *c; c++) if (*c == '.') *c = '_';
+        snprintf(path, sizeof path, "/org/freedesktop/portal/desktop/request/%s/%s", sender, token);
+        snprintf(match, sizeof match, "type='signal',interface='org.freedesktop.portal.Request',member='Response',path='%s'", path);
+        dbus.add_match(bus, match, &why);
+        void *m = dbus.new_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser",
+                                d->op == ICHOR_OPEN ? "OpenFile" : "SaveFile");
+        Iter i, options;
+        const char *parent = "", *title = d->op == ICHOR_OPEN ? "Open" : "Save";
+        dbus.append(m, &i);
+        dbus.basic(&i, 's', &parent);
+        dbus.basic(&i, 's', &title);
+        dbus.open(&i, 'a', "{sv}", &options);
+        text_option(&options, "handle_token", token);
+        if (d->op == ICHOR_SAVE) text_option(&options, "current_name", d->name);
+        else if (d->name[0]) filter_option(&options, d->name);
+        dbus.shut(&i, &options);
+        reply = dbus.call(bus, m, 30000, &why);
+        dbus.message_unref(m);
+        uint32_t code = 2;
+        char file[ICHOR_PATH];
+        bool ended = false;
+        while (reply && !ended && dbus.read_write(bus, -1)) {
+            for (void *s; !ended && (s = dbus.pop(bus));) {
+                if (dbus.is_signal(s, "org.freedesktop.portal.Request", "Response") && dbus.has_path(s, path)) {
+                    code = read_response(s, file);
+                    ended = true;
+                }
+                dbus.message_unref(s);
+            }
+        }
+        if (reply) {
+            dbus.message_unref(reply);
+            if (ended && code == 0) ichor_picked(a, d->op, file, d->body, d->len);
+            else if (ended && code == 1) ichor_done(a, ICHOR_CANCELLED);
+            else ichor_failed(a, "the desktop's file dialog ended without an answer");
+        }
+        dbus.close(bus);
+        dbus.unref(bus);
+    }
+    if (!reply) ichor_failed(a, "file dialogs need a desktop with xdg-desktop-portal");
+    dbus.error_free(&why);
+    free(d->name);
+    free(d->body);
+    free(d);
+    return NULL;
+}
+
+static void ichor_dialog(IchorAnswer *a, int op, const char *name, const uint8_t *body, size_t len) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, open_dbus);
+    if (!dbus.ok) { ichor_failed(a, "file dialogs need libdbus, which is not installed"); return; }
+    Dialog *d = calloc(1, sizeof *d);
+    if (d) {
+        *d = (Dialog){a, op, ichor_text((const uint8_t *)name, strlen(name)), len ? (uint8_t *)ichor_text(body, len) : NULL, len};
+        pthread_t thread;
+        if (d->name && (d->body || !len) && pthread_create(&thread, NULL, ask, d) == 0) { pthread_detach(thread); return; }
+        free(d->name);
+        free(d->body);
+        free(d);
+    }
+    ichor_failed(a, "no memory for the dialog");
 }

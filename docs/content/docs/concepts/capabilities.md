@@ -24,6 +24,8 @@ Nothing is allowed until `ichor.json` says so:
 
 A denial wins over every permission that allows the same command, also from another capability.
 
+Ichor brings `fs:…` and `dialog:…` for [files and dialogs](./files.md).
+
 ## Which windows, which platforms
 
 `windows` has the labels of windows, where `*` stands for any run of characters. `platforms` has `macos`, `linux`, `windows`, `ios`,

@@ -22,6 +22,7 @@ impl<A: ui.App<Msg>, Msg> ui.App<Msg> for Clear<A> {
 impl<A: ichor.Host<Msg>, Msg> ichor.Host<Msg> for Clear<A> {
     fn outbox(mut c: Clear<A>) -> ichor.Outbox { ichor.Host.outbox(mut c.app) }
     fn fetched(c: Clear<A>, move r: ichor.Response) -> Option<Msg> { ichor.Host.fetched(c.app, move r) }
+    fn answered(c: Clear<A>, move a: ichor.FileAnswer) -> Option<Msg> { ichor.Host.answered(c.app, move a) }
 }
 
 /// One open app: what the exports keep behind their handle.

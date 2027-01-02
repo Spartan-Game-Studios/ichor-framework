@@ -1,0 +1,63 @@
+namespace notes.tests
+
+fn send(mut m: notes.Model, msg: notes.Msg) {
+    let w = ui.Scene.open<notes.Msg>(64, 460.0, 640.0)
+    ui.dispatch(mut w, mut m, msg)
+}
+
+/// What the app asked for since the last time, which has to be one call.
+fn asked(mut m: notes.Model) -> ichor.FileRequest {
+    let files = m.app.take_outbox().files
+    assert files.len() == 1
+    files[0].clone()
+}
+
+fn bytes(text: str) -> Vec<u8> { std.bytes.of_str(text) }
+
+test "the notes are read, changed and written" {
+    let m = notes.start("macos")?
+    let read = asked(mut m)
+    assert read.call == ichor.FileCall.Read { name: "notes.json" }
+    send(mut m, .Answer(ichor.FileAnswer { id: read.id, name: "notes.json", bytes: bytes("[\"milk\"]") }))
+    assert m.notes == ["milk"]
+    send(mut m, .Text(" bread "))
+    send(mut m, .Add)
+    let write = asked(mut m)
+    assert write.call == ichor.FileCall.Write { name: "notes.json", bytes: bytes("[\"milk\",\"bread\"]") }
+    send(mut m, .Answer(ichor.FileAnswer { id: write.id }))
+    assert m.said == "2 notes saved."
+    send(mut m, .Remove(0))
+    assert asked(mut m).call == ichor.FileCall.Write { name: "notes.json", bytes: bytes("[\"bread\"]") }
+}
+
+test "notes that could not be read are never written over" {
+    for answer in [ichor.FileAnswer { id: 1, error: "no" }, ichor.FileAnswer { id: 1, bytes: bytes("not json") }] {
+        let m = notes.start("macos")?
+        let _ = asked(mut m)
+        send(mut m, .Text("x"))
+        send(mut m, .Add)
+        send(mut m, .Answer(answer.clone()))
+        send(mut m, .Add)
+        assert m.bad
+        assert m.app.take_outbox().files.is_empty()
+    }
+}
+
+test "a picked file adds its lines, and a closed dialog nothing" {
+    let m = notes.start("web")?
+    let _ = asked(mut m)
+    send(mut m, .Answer(ichor.FileAnswer { id: 1, missing: true, error: "there is no file" }))
+    assert !m.bad
+    send(mut m, .Import)
+    let pick = asked(mut m)
+    assert pick.call == ichor.FileCall.Open { extensions: ["txt", "md"] }
+    send(mut m, .Answer(ichor.FileAnswer { id: pick.id, cancelled: true }))
+    assert m.notes.is_empty() && m.app.take_outbox().files.is_empty()
+    send(mut m, .Import)
+    let again = asked(mut m)
+    send(mut m, .Answer(ichor.FileAnswer { id: again.id, name: "a.txt", bytes: bytes("one\n\n two \n") }))
+    assert m.notes == ["one", "two"]
+    let _ = asked(mut m)
+    send(mut m, .Export)
+    assert asked(mut m).call == ichor.FileCall.Save { name: "notes.txt", bytes: bytes("one\ntwo\n") }
+}

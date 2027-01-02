@@ -1,7 +1,9 @@
-// Windows: WinHTTP.
-#include "ichor_native.h"
+// Windows: WinHTTP, and the common dialogs.
+#include "ichor_files.h"
+#include <commdlg.h>
+#include <objbase.h>
+#include <wchar.h>
 #include <winhttp.h>
-#include <stdio.h>
 
 typedef struct Job {
     IchorAnswer *answer;
@@ -174,4 +176,94 @@ uint64_t ichor_asset_path(const uint8_t *file, size_t len, uint8_t *out, size_t 
 uint64_t ichor_asset_read(const uint8_t *file, size_t len, uint8_t *out, size_t cap) {
     wchar_t path[1024];
     return asset(file, len, path) ? ichor_read(_wfopen(path, L"rb"), out, cap) : 0;
+}
+
+static bool ichor_data_folder(const char *app, char out[ICHOR_PATH]) {
+    wchar_t base[1024];
+    DWORD got = GetEnvironmentVariableW(L"APPDATA", base, 1024);
+    char *s = got && got < 1024 ? narrow(base, -1) : NULL;
+    int n = s && s[0] ? snprintf(out, ICHOR_PATH, "%s/%s", s, app) : -1;
+    free(s);
+    for (char *c = out; n > 0 && n < ICHOR_PATH && *c; c++) if (*c == '\\') *c = '/';
+    return n > 0 && n < ICHOR_PATH;
+}
+
+typedef struct Dialog {
+    IchorAnswer *answer;
+    HWND owner;
+    int op;
+    wchar_t *name;
+    uint8_t *body;
+    size_t len;
+} Dialog;
+
+enum { FILE_CHARS = 32768, FILTER_CHARS = 2048 };
+
+// "*.txt;*.md" twice, as what is shown and what is meant, each with a zero at its end.
+static void filter_of(const wchar_t *extensions, wchar_t out[FILTER_CHARS]) {
+    size_t n = 0;
+    for (int twice = 0; twice < 2; twice++) {
+        bool first = true;
+        for (const wchar_t *at = extensions; *at;) {
+            size_t len = wcscspn(at, L"\n");
+            if (n + len + 8 > FILTER_CHARS / 2 * (size_t)(twice + 1)) break;
+            if (!first) out[n++] = L';';
+            first = false;
+            out[n++] = L'*';
+            out[n++] = L'.';
+            wmemcpy(out + n, at, len);
+            n += len;
+            at += len + (at[len] != 0);
+        }
+        out[n++] = 0;
+    }
+    out[n] = 0;
+}
+
+static DWORD WINAPI ask(void *arg) {
+    Dialog *d = arg;
+    IchorAnswer *a = d->answer;
+    // The dialog shows things of the shell, which want this.
+    bool com = SUCCEEDED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+    wchar_t *file = calloc(FILE_CHARS, sizeof *file), *filter = calloc(FILTER_CHARS, sizeof *filter);
+    if (!file || !filter) ichor_failed(a, "no memory for the dialog");
+    else {
+        OPENFILENAMEW o = {.lStructSize = sizeof o, .hwndOwner = d->owner, .lpstrFile = file, .nMaxFile = FILE_CHARS, .Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY};
+        BOOL ok;
+        if (d->op == ICHOR_OPEN) {
+            if (d->name[0]) { filter_of(d->name, filter); o.lpstrFilter = filter; }
+            o.Flags |= OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+            ok = GetOpenFileNameW(&o);
+        } else {
+            wcsncpy(file, d->name, FILE_CHARS - 1);
+            o.Flags |= OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+            ok = GetSaveFileNameW(&o);
+        }
+        char *path = ok ? narrow(file, -1) : NULL;
+        if (path) ichor_picked(a, d->op, path, d->body, d->len);
+        else if (ok || CommDlgExtendedError()) ichor_failed(a, "the file dialog did not open");
+        else ichor_done(a, ICHOR_CANCELLED);
+        free(path);
+    }
+    free(file);
+    free(filter);
+    if (com) CoUninitialize();
+    free(d->name);
+    free(d->body);
+    free(d);
+    return 0;
+}
+
+static void ichor_dialog(IchorAnswer *a, int op, const char *name, const uint8_t *body, size_t len) {
+    Dialog *d = calloc(1, sizeof *d);
+    if (d) {
+        *d = (Dialog){a, GetActiveWindow(), op, wide((const uint8_t *)name, strlen(name)), len ? (uint8_t *)ichor_text(body, len) : NULL, len};
+        // On a thread of its own, so that the app goes on drawing.
+        HANDLE thread = d->name && (d->body || !len) ? CreateThread(NULL, 0, ask, d, 0, NULL) : NULL;
+        if (thread) { CloseHandle(thread); return; }
+        free(d->name);
+        free(d->body);
+        free(d);
+    }
+    ichor_failed(a, "no memory for the dialog");
 }

@@ -1,0 +1,198 @@
+/// Files and the system's file dialogs. `App` checks the permission and the name and queues; the
+/// host does the rest and answers through `Host.answered`.
+///
+/// An app names files in a folder of its own, and never learns where that is. What a person picks in
+/// a dialog comes as bytes, because a phone and a page have no path to give.
+namespace ichor
+
+/// The most that one file may have, which is also the most of a request's answer.
+pub const MAX_FILE_BYTES: u64 = 67108864
+
+@derive(Eq)
+pub enum FileCall {
+    Read { name: str }
+    Write { name: str, bytes: Vec<u8> }
+    Remove { name: str }
+    /// Empty for the app's own folder.
+    List { folder: str }
+    /// Empty extensions allow every file.
+    Open { extensions: Vec<str> }
+    Save { name: str, bytes: Vec<u8> }
+}
+
+@derive(Eq)
+pub struct FileRequest {
+    id: u64
+    /// The app's identifier, which its folder is called after.
+    app: str
+    call: FileCall
+}
+
+@derive(Eq)
+pub struct FileAnswer {
+    /// What `App` gave for the call.
+    id: u64
+    /// Of the file that was read or picked.
+    name: str = ""
+    bytes: Vec<u8> = []
+    /// What `App.list_files` found, in order. A folder ends with `/`.
+    names: Vec<str> = []
+    /// The person closed the dialog.
+    cancelled: bool = false
+    /// There is no such file. `error` says so too.
+    missing: bool = false
+    /// Empty when it worked.
+    error: str = ""
+}
+
+pub fn FileAnswer.ok(a: FileAnswer) -> bool { a.error.is_empty() && !a.cancelled }
+
+/// The bytes, if they are UTF-8.
+pub fn FileAnswer.text(a: FileAnswer) -> Option<str> {
+    try { .Some(std.text.from_utf8_slice(a.bytes.view_of())?.clone()) } catch { _ => .None }
+}
+
+/// The number, name and bytes that a host gets for a call.
+pub fn FileCall.parts(c: FileCall) -> (u32, str, Vec<u8>) {
+    match c {
+        .Read { name } => (1, name.clone(), [])
+        .Write { name, bytes } => (2, name.clone(), bytes.clone())
+        .Remove { name } => (3, name.clone(), [])
+        .List { folder } => (4, folder.clone(), [])
+        .Open { extensions } => (5, std.text.join(extensions, "\n"), [])
+        .Save { name, bytes } => (6, name.clone(), bytes.clone())
+    }
+}
+
+/// What the hosts say in place of an error.
+pub const FILE_DONE: u32 = 200
+pub const FILE_CANCELLED: u32 = 204
+pub const FILE_MISSING: u32 = 404
+
+/// Reads what a host answered. `op` is the number of the call.
+pub fn FileAnswer.of(id: u64, op: u32, status: u32, name: str, move bytes: Vec<u8>, error: str) -> FileAnswer {
+    if status == FILE_CANCELLED { return FileAnswer { id, cancelled: true } }
+    if status == FILE_MISSING { return FileAnswer { id, name: name.clone(), missing: true, error: "there is no file called $name" } }
+    if status != FILE_DONE { return FileAnswer { id, name: name.clone(), error: if error.is_empty() { "the file could not be used" } else { error.clone() } } }
+    if op != 4 { return FileAnswer { id, name: name.clone(), bytes: move bytes } }
+    let names: Vec<str> = []
+    for n in std.text.from_utf8_lossy(bytes.view_of()).split("\n") { if !n.is_empty() { names.push(n.clone()) } }
+    names.sort()
+    FileAnswer { id, name: name.clone(), names: move names }
+}
+
+/// Names that Windows keeps for devices, with any ending.
+priv const DEVICES: [str; 4] = ["con", "prn", "aux", "nul"]
+
+/// True for a name that means the same file on every system and stays in the folder.
+priv fn good_part(part: str) -> bool {
+    let bytes = std.bytes.of_str(part)
+    if bytes.is_empty() || bytes.len() > 200 || part.starts_with(".") || part.ends_with(".") || part.starts_with(" ") || part.ends_with(" ") { return false }
+    for b in bytes { if b < 32 || b == 127 || std.bytes.of_str("/\\:*?\"<>|").contains(b) { return false } }
+    let stem = (part.split(".").get(0) ?? "").trim().lower()
+    for d in DEVICES { if stem == d { return false } }
+    !(stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && std.bytes.of_str(stem)[3] >= 48 && std.bytes.of_str(stem)[3] <= 57)
+}
+
+/// True when `App` takes the name: parts with `/` between them, such as `notes/today.txt`.
+pub fn good_file_name(name: str) -> bool {
+    if name.len() > 400 { return false }
+    for part in name.split("/") { if !good_part(part) { return false } }
+    true
+}
+
+priv fn check_name(name: str, field: str) fails { Error } {
+    if !good_file_name(name) { fail Error.Invalid { field: field.clone(), reason: "$name is not a name that every system can use" } }
+}
+
+priv fn check_size(bytes: [u8]) fails { Error } {
+    if bytes.len() > MAX_FILE_BYTES { fail Error.Invalid { field: "bytes", reason: "are more than 64 MB" } }
+}
+
+/// The permissions of what Ichor itself brings.
+priv fn own_sets() -> Vec<PermissionSet> {
+    [
+        PermissionSet { identifier: "fs:default", permissions: ["fs:allow-read", "fs:allow-write", "fs:allow-remove", "fs:allow-list"] }
+        PermissionSet { identifier: "dialog:default", permissions: ["dialog:allow-open", "dialog:allow-save"] }
+    ]
+}
+
+priv fn App.ask<S>(mut a: App<S>, window: str, command: str, move call: FileCall) -> u64 fails { Error } {
+    if a.config.window(window) is .None { fail Error.UnknownWindow { label: window.clone() } }
+    if !allowed(a.config.app.capabilities, a.sets, a.platform, window, command) {
+        fail Error.Denied { window: window.clone(), permission: permissions_for(command).0 }
+    }
+    a.calls += 1
+    a.outbox.files.push(FileRequest { id: a.calls, app: a.config.identifier.clone(), call: move call })
+    a.calls
+}
+
+/// Reads a file of the app's own folder. Needs `fs:allow-read`.
+pub fn App.read_file<S>(mut a: App<S>, window: str, name: str) -> u64 fails { Error } {
+    check_name(name, "file")?
+    a.ask(window, "plugin:fs|read", FileCall.Read { name: name.clone() })?
+}
+
+/// Writes a file of the app's own folder, and makes the folders in its name. Whoever reads it gets
+/// the old file or the new one, never half of it. Needs `fs:allow-write`.
+pub fn App.write_file<S>(mut a: App<S>, window: str, name: str, move bytes: Vec<u8>) -> u64 fails { Error } {
+    check_name(name, "file")?
+    check_size(bytes.view_of())?
+    a.ask(window, "plugin:fs|write", FileCall.Write { name: name.clone(), bytes: move bytes })?
+}
+
+/// Removes a file, not a folder. Needs `fs:allow-remove`.
+pub fn App.remove_file<S>(mut a: App<S>, window: str, name: str) -> u64 fails { Error } {
+    check_name(name, "file")?
+    a.ask(window, "plugin:fs|remove", FileCall.Remove { name: name.clone() })?
+}
+
+/// Lists what is in a folder, or with "" in the app's own. One that is not there is empty. Needs `fs:allow-list`.
+pub fn App.list_files<S>(mut a: App<S>, window: str, folder: str) -> u64 fails { Error } {
+    if !folder.is_empty() { check_name(folder, "folder")? }
+    a.ask(window, "plugin:fs|list", FileCall.List { folder: folder.clone() })?
+}
+
+/// Lets the person pick a file, whose name and bytes are the answer. Extensions have no dot; none
+/// allows every file. Needs `dialog:allow-open`.
+pub fn App.open_dialog<S>(mut a: App<S>, window: str, move extensions: Vec<str>) -> u64 fails { Error } {
+    for e in extensions {
+        let ok = !e.is_empty() && e.len() <= 32
+        for b in std.bytes.of_str(e) { if !is_alnum(b) { ok = false } }
+        if !ok { fail Error.Invalid { field: "extension", reason: "$e must be letters and digits, such as txt" } }
+    }
+    a.ask(window, "plugin:dialog|open", FileCall.Open { extensions: move extensions })?
+}
+
+/// Lets the person pick where the bytes go, and offers `name`. Needs `dialog:allow-save`.
+pub fn App.save_dialog<S>(mut a: App<S>, window: str, name: str, move bytes: Vec<u8>) -> u64 fails { Error } {
+    if !good_part(name) { fail Error.Invalid { field: "file", reason: "$name is not a name that every system can use" } }
+    check_size(bytes.view_of())?
+    a.ask(window, "plugin:dialog|save", FileCall.Save { name: name.clone(), bytes: move bytes })?
+}
+
+/// What the host passes to JavaScript for a call, beside the bytes.
+@derive(std.Json, Eq)
+pub struct FileHead {
+    id: u64
+    op: u32
+    app: str
+    name: str
+}
+
+/// What comes back, beside the bytes.
+@derive(std.Json, Eq)
+pub struct FileAnswerHead {
+    id: u64
+    op: u32
+    status: u32
+    name: str
+    error: str
+}
+
+pub fn FileAnswer.from_head(head: str, move bytes: Vec<u8>) -> Option<FileAnswer> {
+    try {
+        let h = std.json.decode<FileAnswerHead>(head)?
+        .Some(FileAnswer.of(h.id, h.op, h.status, h.name, move bytes, h.error))
+    } catch { _ => .None }
+}

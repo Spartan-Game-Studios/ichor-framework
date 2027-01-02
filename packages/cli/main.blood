@@ -356,10 +356,11 @@ fn android(c: ichor.Config, out: str, release: bool) -> str needs { std.sys.Fs, 
     for h in ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h", "ui_ime.h", "mac/ui_types.h"] { copy("$ui/$h", "$gen/$h")? }
     write("$gen/android/host/native_activity.c", patch(read("$from/host/native_activity.c")?, ANDROID_HOST, "native_activity.c")?)?
     let native = package_folder("ichor.native")?
-    copy("$native/host/ichor_native.h", "$gen/android/host/ichor_native.h")?
+    for h in ["ichor_native.h", "ichor_files.h"] { copy("$native/host/$h", "$gen/android/host/$h")? }
     copy("$native/host/android.c", "$gen/android/host/ichor_android.c")?
     let package = host(c, "android")?
     fresh("$out/apk")?
+    copy("$native/host/ichor.dex", "$out/apk/classes.dex")?
     assets(c, "$out/apk")?
     folder("$out/apk/lib/arm64-v8a")?
     write("$out/AndroidManifest.xml", android_manifest(c))?
