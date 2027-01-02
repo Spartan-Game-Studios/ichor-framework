@@ -34,7 +34,7 @@ clang -std=c23 -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -fr
 
 After a change in `packages/native/host/java`, run `make-dex.sh` there and commit `ichor.dex` with it, so that building an app needs no Java compiler.
 
-To try `ichor new` with your own changes, commit them, tag the commit `v0.3.0` in a scratch clone, and set `ICHOR_SOURCE` to its path.
+To try `ichor new` with your own changes, commit them, tag the commit `v0.4.0` in a scratch clone, and set `ICHOR_SOURCE` to its path.
 
 ## The docs
 
