@@ -32,7 +32,7 @@ an event.
 | Chromium | The notes example, also after a reload | The calls to the browser, with its own dialog replaced by the test |
 | macOS | The check in `packages/native/check` | The system's panels, saved and closed by a test. Picking a file by hand has not been tried |
 | Linux | The same check | Against a stand-in for the desktop's portal, not a real desktop |
-| Windows | The same check, under Wine | Not tried. It only compiles |
+| Windows | The same check, in CI on Windows Server 2025 | Not tried. It only compiles |
 
 On macOS the example ran without a window for this and drew into a file.
 
