@@ -65,6 +65,24 @@ settings() {
     done
 }
 
+# What `ichor new` writes, with Ichor as it is here, also before a commit.
+new_app() {
+    local from=$logs/new/ichor version
+    version=$(sed -nE 's/^const VERSION: str = "(.*)"$/\1/p' packages/cli/main.blood)
+    mkdir -p "$from"
+    git ls-files -co --exclude-standard | while IFS= read -r f; do if [ -e "$f" ]; then printf '%s\n' "$f"; fi; done | tar -cf - -T - | tar -xf - -C "$from"
+    cd "$from"
+    git init -q && git add . && git -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -qm check
+    git -c tag.gpgsign=false tag "v$version"
+    cd ..
+    export ICHOR_SOURCE=$from BLOOD_PKG_ALLOW_LOCAL=1
+    "$cli" new trial
+    cd trial
+    blood pkg lock
+    blood test
+    "$cli" build
+}
+
 macos() {
     cd examples/hello
     "$cli" build macos
@@ -168,6 +186,9 @@ run cli build_cli
 
 if [ ${#failed[@]} = 0 ]; then
     run settings settings
+    # It has a build folder of its own, so it runs next to the rest.
+    if has git; then behind new new_app
+    else skip new "needs git"; fi
 
     if [ "$os" = Darwin ]; then
         run macos macos

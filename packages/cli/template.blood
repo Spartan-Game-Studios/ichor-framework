@@ -1,6 +1,8 @@
 /// What `ichor new` writes.
 namespace ichor.cli
 
+/// The one that `packages/ui` has. `./check.sh` builds a new app, which fails when they differ.
+const SERUMUI: str = "003c45efd17d7cec9e318234b6bc7debc5ee0d39"
 const SOURCE: str = "https://github.com/Spartan-Game-Studios/ichor-framework"
 
 pub fn is_one_of(word: str, words: [str]) -> bool {
@@ -44,6 +46,7 @@ pub fn new_package(name: str, source: str) -> str {
 $deps        Dep { name: \"ui\", source: .Blood, allow_ffi: true, allow_callbacks: [\"blood_ui_live_relayout_cb\"] }
         Dep { name: \"ui.tokens\", source: .Blood }
         Dep { name: \"ui.android\", source: .Blood, allow_ffi: true }
+        Dep { name: \"serumui\", source: .Git { url: \"https://github.com/rishabhx29/serumui\", rev: \"$SERUMUI\" } }
     ]
 }
 "
