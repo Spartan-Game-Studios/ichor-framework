@@ -236,6 +236,16 @@ static DWORD WINAPI ask(void *arg) {
             ok = GetOpenFileNameW(&o);
         } else {
             wcsncpy(file, d->name, FILE_CHARS - 1);
+            // Windows hides the end of the name, and would leave it out of the file without these.
+            const wchar_t *dot = wcsrchr(d->name, L'.');
+            if (dot && dot[1] && wcslen(dot) < 64) {
+                filter_of(dot + 1, filter);
+                wchar_t *end = filter;
+                while (*end) end += wcslen(end) + 1;
+                wmemcpy(end, L"*.*\0*.*\0", 9);
+                o.lpstrFilter = filter;
+                o.lpstrDefExt = dot + 1;
+            }
             o.Flags |= OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
             ok = GetSaveFileNameW(&o);
         }

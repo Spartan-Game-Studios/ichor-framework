@@ -125,6 +125,16 @@ try {
     if ((Get-Content -Raw "$files\out.txt") -ne "Bring wine`n") { throw 'the saved file is not the notes' }
     "ok    the file has the notes"
 
+    # The name that the app suggests, as it is.
+    $suggested = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'suggested'
+    New-Item -ItemType Directory $suggested | Out-Null
+    Click 'Export' 'Button'
+    Dialog { Keys "$suggested"; Keys '{ENTER}'; Start-Sleep 1; Picture 'notes-suggested'; Keys '%n'; Keys '^a'; Keys 'notes'; Keys '{ENTER}' }
+    Says 'Exported to notes.txt.'
+    if (!(Test-Path "$suggested\notes.txt")) { throw 'the file has no .txt' }
+    Remove-Item -Recurse $suggested
+    "ok    the file has its .txt"
+
     [IO.File]::WriteAllText("$files\in.txt", "From a file`nZo$([char]0xEB) too`n")
     Click 'Import' 'Button'
     Dialog { Picture 'notes-open'; Keys "$files\in.txt"; Keys '{ENTER}' }

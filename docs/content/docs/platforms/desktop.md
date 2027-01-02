@@ -52,4 +52,8 @@ The app is for Apple silicon and signed without an identity. This proves that it
 
 ## Before you ship a Windows app
 
-It needs Microsoft's Visual C++ runtime, `VCRUNTIME140.dll`, which not every computer has. Ichor does not bring it along.
+The app needs only what Windows comes with. The part of Microsoft's Visual C++ runtime that is not in Windows is inside the app.
+
+It opens no console window, so nobody sees what it prints.
+
+It is not signed, so Windows warns people who download it. Sign it with your own certificate.
