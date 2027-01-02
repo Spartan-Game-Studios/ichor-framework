@@ -27,8 +27,12 @@ After a change in `packages/native/host`, run its check. On a Mac:
 ```sh
 cd packages/native/check
 python3 server.py &
-clang -std=c23 -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -o /tmp/check && /tmp/check
+clang -std=c23 -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o /tmp/check && /tmp/check
 ```
+
+`/tmp/check --files` does only the files. On Linux, `--dialogs` also tries the file dialogs, with `portal.py` in the place of a desktop; that file says how.
+
+After a change in `packages/native/host/java`, run `make-dex.sh` there and commit `ichor.dex` with it, so that building an app needs no Java compiler.
 
 To try `ichor new` with your own changes, commit them, tag the commit `v0.3.0` in a scratch clone, and set `ICHOR_SOURCE` to its path.
 
@@ -58,6 +62,6 @@ The tag starts [a workflow](.forgejo/workflows/image.yml) that builds the builde
 
 - A test for what it changes. A platform fix also needs a word on which device or emulator you ran it.
 - The docs, when it changes what people see. [The status page](docs/content/docs/status.md) lists only what somebody has run.
-- `examples/hello/config.gen.blood` in step with its `ichor.json`: `ichor sync` writes it.
+- `config.gen.blood` of each example in step with its `ichor.json`: `ichor sync` writes it.
 
 Contributions are licensed under MIT or Apache-2.0, like the rest of the project.

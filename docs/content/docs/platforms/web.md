@@ -36,7 +36,8 @@ without it. Text fields and buttons are also real HTML elements, for typing and 
 `ichor build` changes a few places in Blood's host: the app can call JavaScript, images and your own fonts are drawn, labels are as wide as the browser draws them, and long text
 goes over several lines. It knows the host of Blood 0.0.28 and stops at another.
 
-`ichor.js` has the functions that the app imports: `ichor_fetch`, `ichor_image` and `ichor_measure`. The app exports `ichor_fetched` for the answers.
+`ichor.js` has the functions that the app imports: `ichor_fetch`, `ichor_file`, `ichor_image` and `ichor_measure`. The app exports `ichor_fetched` and
+`ichor_answered` for the answers.
 
 ## What is missing
 

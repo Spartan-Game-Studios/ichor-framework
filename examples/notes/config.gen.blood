@@ -1,0 +1,4 @@
+// Made by `ichor sync` from ichor.json. Do not edit.
+namespace notes
+
+pub const ICHOR_JSON: str = "{\n  \"productName\": \"Ichor Notes\",\n  \"version\": \"0.1.0\",\n  \"identifier\": \"com.ichorframework.notes\",\n  \"build\": { \"entry\": \"notes.main\" },\n  \"app\": {\n    \"windows\": [{ \"label\": \"main\", \"title\": \"Ichor Notes\", \"width\": 460, \"height\": 640 }],\n    \"capabilities\": [\n      {\n        \"identifier\": \"main\",\n        \"description\": \"Keeps one file and uses the dialogs. It may not remove or list files, because it has no need to.\",\n        \"windows\": [\"main\"],\n        \"permissions\": [\"fs:allow-read\", \"fs:allow-write\", \"dialog:default\"]\n      }\n    ]\n  }\n}\n"

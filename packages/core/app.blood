@@ -48,6 +48,7 @@ pub struct App<S> {
     /// Which of the ids after the settings' images are taken.
     priv added: Vec<bool> = []
     priv fetches: u64 = 0
+    priv calls: u64 = 0
 }
 
 /// `macos`, `linux` or `windows`, for `App.new`. The other hosts pass `ios`, `android` or `web` themselves.
@@ -63,7 +64,7 @@ pub fn App.new<S>(move config: Config, move state: S, platform: str) -> App<S> {
     let outbox = outbox_of(config.assets)
     App<S> {
         config: move config, state: move state, platform: platform.clone()
-        sets: [], listeners: [], pending: [], outbox: move outbox
+        sets: own_sets(), listeners: [], pending: [], outbox: move outbox
     }
 }
 

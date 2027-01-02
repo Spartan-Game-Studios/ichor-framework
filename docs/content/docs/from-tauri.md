@@ -16,6 +16,7 @@ The names are kept where the meaning is the same. Ichor is a port of the ideas, 
 | Capabilities, `allow-greet`, `notes:default` | [The same](./concepts/capabilities.md) |
 | `emit`, `emit_to`, `listen` | [The same](./concepts/events.md) |
 | `plugin:notes\|save` | [The same](./concepts/plugins.md) |
+| The `fs` and `dialog` plugins | [`app.read_file`, `app.open_dialog` and others](./concepts/files.md), allowed by `fs:…` and `dialog:…` |
 | `tauri dev`, `tauri build` | [`ichor dev`, `ichor build`](./reference/cli.md) |
 | `src-tauri/gen` | `gen/`, made for a build and removed after it |
 
@@ -36,5 +37,6 @@ them in.
 - A webview, and with it custom protocols, a content security policy and the isolation pattern
 - More than one open window. `ichor.json` can name several, and the starter opens the one called `main`
 - A tray, menus, global shortcuts, an updater and sidecars
-- Tauri's official plugins, such as `fs`, `dialog` and `notification`
+- Most of Tauri's official plugins, such as `notification`, `store` and `shell`. [`fs` and `dialog`](./concepts/files.md) are there, with
+  fewer commands and only the app's own folder
 - Installers: no `.dmg`, `.msi`, `.deb` or AppImage, and no signing for stores

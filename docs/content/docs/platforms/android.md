@@ -16,7 +16,8 @@ with `--release` is not signed: use `apksigner` and your own key.
 
 ## How it works
 
-The app becomes `libapp.so` inside a `NativeActivity`, drawn with Vulkan. There is no Java or Kotlin in it, and no Gradle.
+The app becomes `libapp.so` inside a `NativeActivity`, drawn with Vulkan. There is no Gradle, and no Java of yours to write. Ichor brings
+one small class, `IchorActivity`, because only Java can receive the answer of [a file dialog](../concepts/files.md).
 
 ## System bars, camera and keyboard
 

@@ -1,0 +1,17 @@
+{
+  "productName": "Ichor Notes",
+  "version": "0.1.0",
+  "identifier": "com.ichorframework.notes",
+  "build": { "entry": "notes.main" },
+  "app": {
+    "windows": [{ "label": "main", "title": "Ichor Notes", "width": 460, "height": 640 }],
+    "capabilities": [
+      {
+        "identifier": "main",
+        "description": "Keeps one file and uses the dialogs. It may not remove or list files, because it has no need to.",
+        "windows": ["main"],
+        "permissions": ["fs:allow-read", "fs:allow-write", "dialog:default"]
+      }
+    ]
+  }
+}

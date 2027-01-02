@@ -24,6 +24,16 @@ an event.
 | macOS, iOS Simulator, Android emulator, Chromium | The example with its own font and image, a request to GitHub, and the image that came back |
 | Linux, Windows | Nothing yet. CI sends requests to a server that answers wrong on purpose, and starts the example |
 
+## Files and dialogs
+
+| Platform | The app's own files | Dialogs |
+|---|---|---|
+| iOS Simulator, Android emulator | The notes example, also after a restart | The system's: a file saved, one opened, and one closed |
+| Chromium | The notes example, also after a reload | The calls to the browser, with its own dialog replaced by the test |
+| macOS | The check in `packages/native/check` | The system's panels, saved and closed by a test. Picking a file by hand has not been tried |
+| Linux | The same check | Against a stand-in for the desktop's portal, not a real desktop |
+| Windows | The same check, under Wine | Not tried. It only compiles |
+
 On macOS the example ran without a window for this and drew into a file.
 
 "Started" means that the app opened and kept running. In CI that is for eight seconds, and nobody has looked at the window there.

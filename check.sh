@@ -33,7 +33,7 @@ requests() {
     cd packages/native/check
     local flags="-std=c23 -Wall -Wextra -Werror -fsanitize=address,undefined"
     if [ "$os" = Darwin ]; then
-        clang $flags -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -o "$logs/requests"
+        clang $flags -fobjc-arc ../host/apple.m -x c check.c -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -o "$logs/requests"
     else
         clang $flags ../host/linux.c check.c -lpthread -ldl -o "$logs/requests"
     fi
@@ -53,13 +53,16 @@ docs() {
 
 # Compares with the file as it was, not with Git, so that it also works before a commit.
 settings() {
-    cd examples/hello
-    cp config.gen.blood "$logs/config.before"
-    "$cli" sync
-    diff "$logs/config.before" config.gen.blood || {
-        echo "config.gen.blood was behind ichor.json. It is up to date now; keep the change."
-        exit 1
-    }
+    local app
+    for app in hello notes; do
+        cd "$root/examples/$app"
+        cp config.gen.blood "$logs/config.before"
+        "$cli" sync
+        diff "$logs/config.before" config.gen.blood || {
+            echo "config.gen.blood of $app was behind ichor.json. It is up to date now; keep the change."
+            exit 1
+        }
+    done
 }
 
 macos() {
@@ -97,6 +100,10 @@ web() {
     cd examples/hello
     "$cli" build web --release
     python3 "$root/packages/web/check.py" "$chrome" target/ichor/web 'Open the vault'
+    # Its buttons show once the answer about its file has come, from the browser's own storage.
+    cd ../notes
+    "$cli" build web --release
+    python3 "$root/packages/web/check.py" "$chrome" target/ichor/web 'Import'
 }
 
 # --- Running them.

@@ -1,0 +1,9 @@
+namespace notes
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let m = try { start(ichor.desktop_platform())? } catch { e => {
+        std.sys.Stdio.eprintln("notes: ${e.message()}")
+        return 1
+    } }
+    provide { ui.WindowHost, ichor.native.System } { ichor.native.run(m.app.config.window("main") ?? ichor.WindowConfig {}, move m) }
+}

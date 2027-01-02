@@ -1,12 +1,15 @@
-// Android: java.net.HttpURLConnection, which has the system's certificates.
+// Android: java.net.HttpURLConnection, which has the system's certificates, and IchorActivity.java
+// for the system's file dialogs.
 #include <android/asset_manager.h>
 #include <android/native_activity.h>
 #include <jni.h>
-#include "ichor_native.h"
+#include "ichor_files.h"
 
 static JavaVM *vm;
 static AAssetManager *assets;
-static jobject assets_ref;
+static jobject assets_ref, the_activity;
+static char data_folder[ICHOR_PATH];
+static void JNICALL dialog_done(JNIEnv *e, jclass c, jlong answer, jint status, jbyteArray name, jbyteArray body, jbyteArray error);
 
 // native_activity.c calls it when an activity starts.
 void ichor_android_activity(ANativeActivity *activity) {
@@ -19,6 +22,12 @@ void ichor_android_activity(ANativeActivity *activity) {
     assets_ref = (*activity->env)->NewGlobalRef(activity->env, manager);
     assets = activity->assetManager;
     (*activity->env)->DeleteLocalRef(activity->env, manager);
+    if (activity->internalDataPath) snprintf(data_folder, sizeof data_folder, "%s", activity->internalDataPath);
+    if (the_activity) (*activity->env)->DeleteGlobalRef(activity->env, the_activity);
+    the_activity = NULL;
+    JNINativeMethod done = {"done", "(JI[B[B[B)V", (void *)dialog_done};
+    if ((*activity->env)->RegisterNatives(activity->env, c, &done, 1) == JNI_OK) the_activity = (*activity->env)->NewGlobalRef(activity->env, activity->clazz);
+    (*activity->env)->ExceptionClear(activity->env);
     (*activity->env)->DeleteLocalRef(activity->env, c);
 }
 
@@ -223,4 +232,52 @@ ICHOR_EXPORT uint64_t ichor_asset_read(const uint8_t *file, size_t len, uint8_t 
     if (data && (uint64_t)size <= cap) memcpy(out, data, (size_t)size);
     AAsset_close(a);
     return data ? (uint64_t)size : 0;
+}
+
+static bool ichor_data_folder(const char *app, char out[ICHOR_PATH]) {
+    // The system gives every app its own.
+    (void)app;
+    int n = snprintf(out, ICHOR_PATH, "%s/ichor", data_folder);
+    return data_folder[0] && n < ICHOR_PATH;
+}
+
+static void add_bytes(JNIEnv *e, IchorAnswer *a, IchorBytes *to, jbyteArray from) {
+    jsize n = from ? (*e)->GetArrayLength(e, from) : 0;
+    jbyte *at = n ? (*e)->GetByteArrayElements(e, from, NULL) : NULL;
+    if (n && (!at || !ichor_add(to, at, (size_t)n))) ichor_fail(a, ICHOR_FILE_TOO_LARGE);
+    if (at) (*e)->ReleaseByteArrayElements(e, from, at, JNI_ABORT);
+}
+
+static void JNICALL dialog_done(JNIEnv *e, jclass c, jlong answer, jint status, jbyteArray name, jbyteArray body, jbyteArray error) {
+    (void)c;
+    IchorAnswer *a = (IchorAnswer *)(intptr_t)answer;
+    add_bytes(e, a, &a->headers, name);
+    add_bytes(e, a, &a->body, body);
+    if (status == ICHOR_DONE || status == ICHOR_CANCELLED) { ichor_done(a, (uint32_t)status); return; }
+    IchorBytes why = {0};
+    add_bytes(e, a, &why, error);
+    (void)ichor_add(&why, "", 1);
+    ichor_failed(a, (const char *)why.at);
+    free(why.at);
+}
+
+static void ichor_dialog(IchorAnswer *a, int op, const char *name, const uint8_t *body, size_t len) {
+    JNIEnv *e = NULL;
+    bool attached = false;
+    if (vm && (*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_EDETACHED) attached = (*vm)->AttachCurrentThread(vm, &e, NULL) == JNI_OK;
+    bool asked = false;
+    if (e && the_activity && (*e)->PushLocalFrame(e, 16) == 0) {
+        jmethodID ask = (*e)->GetMethodID(e, (*e)->GetObjectClass(e, the_activity), "ask", "(JZ[B[B)V");
+        jbyteArray n = ask ? (*e)->NewByteArray(e, (jsize)strlen(name)) : NULL, b = n ? (*e)->NewByteArray(e, (jsize)len) : NULL;
+        if (b) {
+            (*e)->SetByteArrayRegion(e, n, 0, (jsize)strlen(name), (const jbyte *)name);
+            if (len) (*e)->SetByteArrayRegion(e, b, 0, (jsize)len, (const jbyte *)body);
+            (*e)->CallVoidMethod(e, the_activity, ask, (jlong)(intptr_t)a, op == ICHOR_SAVE ? JNI_TRUE : JNI_FALSE, n, b);
+            asked = !(*e)->ExceptionCheck(e);
+        }
+        (*e)->ExceptionClear(e);
+        (*e)->PopLocalFrame(e, NULL);
+    }
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    if (!asked) ichor_failed(a, "the dialog could not be opened");
 }

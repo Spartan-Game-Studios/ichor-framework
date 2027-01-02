@@ -1,0 +1,130 @@
+/// The window. Every change is written to the app's own folder at once, and the notes are there
+/// again when it starts.
+namespace notes
+
+@derive(Eq) pub enum Msg { Text(str), Add, Remove(u64), Import, Export, Answer(ichor.FileAnswer) }
+
+/// Where the notes are, in the app's own folder.
+pub const FILE: str = "notes.json"
+/// As many as the window has room for.
+const SHOWN: u64 = 8
+
+/// Notes has no commands of its own.
+pub struct State {}
+impl ichor.Commands for State {
+    fn run(mut _s: State, command: str, _payload: str) -> Result<str, ichor.Error> { ichor.unknown(command) }
+}
+
+pub struct Model {
+    app: ichor.App<State>
+    notes: Vec<str> = []
+    text: str = ""
+    said: str = "Reading your notes..."
+    bad: bool = false
+    /// The numbers of the calls that the app waits for.
+    reading: u64 = 0
+    writing: u64 = 0
+    picking: u64 = 0
+    exporting: u64 = 0
+    /// False until the file was read, so that an empty list never takes its place.
+    ready: bool = false
+}
+
+impl ichor.Host<Msg> for Model {
+    fn outbox(mut m: Model) -> ichor.Outbox { m.app.take_outbox() }
+    fn fetched(_m: Model, move _r: ichor.Response) -> Option<Msg> { .None }
+    fn answered(_m: Model, move a: ichor.FileAnswer) -> Option<Msg> { .Some(Msg.Answer(move a)) }
+}
+
+/// Ichor starts every platform's app here.
+pub fn start(platform: str) -> Model fails { ichor.Error } {
+    let m = Model { app: ichor.App.new(ichor.Config.parse(ICHOR_JSON)?, State {}, platform) }
+    m.reading = m.app.read_file("main", FILE)?
+    m
+}
+
+priv fn Model.say(mut m: Model, text: str) { m.bad = false; m.said = text.clone() }
+priv fn Model.fail_with(mut m: Model, text: str) { m.bad = true; m.said = text.clone() }
+
+priv fn Model.save(mut m: Model) {
+    let bytes = std.bytes.of_str(std.json.encode(m.notes))
+    m.writing = try { m.app.write_file("main", FILE, move bytes)? } catch { e => { m.fail_with(e.message()); 0 } }
+}
+
+priv fn count(n: u64) -> str { if n == 1 { "1 note" } else { "$n notes" } }
+
+priv fn Model.answered(mut m: Model, a: ichor.FileAnswer) {
+    if a.id == m.reading {
+        if a.missing { m.ready = true; m.say("No notes yet."); return }
+        if !a.ok() { m.fail_with("Could not read your notes: ${a.error}"); return }
+        m.notes = try { std.json.decode<Vec<str>>(a.text() ?? "")? } catch { _ => { m.fail_with("$FILE is not a list of notes, so it stays as it is."); return } }
+        m.ready = true
+        m.say("${count(m.notes.len())} read from the disk.")
+    } else if a.id == m.writing {
+        if a.ok() { m.say("${count(m.notes.len())} saved.") } else { m.fail_with("Not saved: ${a.error}") }
+    } else if a.id == m.picking {
+        if a.cancelled { m.say("Nothing imported."); return }
+        if !a.ok() { m.fail_with("Could not import: ${a.error}"); return }
+        let .Some(text) = a.text() else { m.fail_with("${a.name} is not text."); return }
+        for line in text.lines() { if !line.trim().is_empty() { m.notes.push(line.trim().clone()) } }
+        m.save()
+    } else if a.id == m.exporting {
+        if a.cancelled { m.say("Nothing exported.") } else if a.ok() { m.say("Exported to ${a.name}.") } else { m.fail_with("Could not export: ${a.error}") }
+    }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(m: Model, mut v: ui.View<Msg>) {
+        let p = ichor.ui.palette(.Dark)
+        let root = v.style(ui.Style { bg: .Some(p.bg), pad: ichor.ui.window_pad(m.app.platform, 20.0) })
+        let title = v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_MEDIUM), color: .Some(p.link) })
+        let plain = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(p.text) })
+        let quiet = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(if m.bad { p.danger } else { p.muted }) })
+        let input = v.style(ui.Style { bg: .Some(p.sunken), border: .Some(p.border), border_w: 1.0, radius: 6.0, color: .Some(p.text), pad: ui.Insets.xy(10.0, 7.0) })
+        v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+            v.text("title", "Notes", title)
+            v.field("text", "A new note", m.text, ui.FieldSpec { style: input }, { move text => Msg.Text(move text) })
+            // They do nothing before the notes are there.
+            if m.ready {
+                v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    ichor.ui.gold_button(mut v, "add", "Add", .Add)
+                    serumui.components.button(mut v, "import", "Import", serumui.components.ButtonSpec { kind: .Secondary }, p, .Import)
+                    serumui.components.button(mut v, "export", "Export", serumui.components.ButtonSpec { kind: .Secondary }, p, .Export)
+                }
+            }
+            v.text("said", m.said, quiet)
+            let first = if m.notes.len() > SHOWN { m.notes.len() - SHOWN } else { 0 }
+            for i in first..m.notes.len() {
+                v.row("note$i", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    serumui.components.button(mut v, "remove", "Remove", serumui.components.ButtonSpec { kind: .Secondary }, p, .Remove(i))
+                    v.text("text", m.notes[i], plain)
+                }
+            }
+        }
+    }
+
+    fn on(mut m: Model, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Text(text) => m.text = text.clone()
+            .Answer(a) => m.answered(a)
+            _ => if !m.ready { return }
+        }
+        match msg {
+            .Add => if !m.text.trim().is_empty() {
+                m.notes.push(m.text.trim().clone())
+                m.text = ""
+                m.save()
+            }
+            .Remove(i) => if i < m.notes.len() {
+                let _ = m.notes.remove(i) ?? ""
+                m.save()
+            }
+            .Import => m.picking = try { m.app.open_dialog("main", ["txt", "md"])? } catch { e => { m.fail_with(e.message()); 0 } }
+            .Export => {
+                let bytes = std.bytes.of_str("${std.text.join(m.notes, "\n")}\n")
+                m.exporting = try { m.app.save_dialog("main", "notes.txt", move bytes)? } catch { e => { m.fail_with(e.message()); 0 } }
+            }
+            _ => {}
+        }
+    }
+}

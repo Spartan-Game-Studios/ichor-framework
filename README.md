@@ -29,10 +29,11 @@ cd examples/hello
 | `packages/core` | `ichor`: settings, commands, capabilities, events |
 | `packages/ui` | `ichor.ui`: the gold and blood palette for SerumUI |
 | `packages/ios`, `packages/android` | Run an app inside a phone's host |
-| `packages/native` | `ichor.native`: the desktop window, and requests, fonts and images outside a browser |
+| `packages/native` | `ichor.native`: the desktop window, and requests, files, dialogs, fonts and images outside a browser |
 | `packages/web` | Measures text for an app in a page |
 | `packages/cli` | `ichor`, the command line |
 | `examples/hello` | An app with commands, a plugin, events, a request, a font, an image, and a capability that says no |
+| `examples/notes` | An app that keeps its notes in a file, and imports and exports them through the system's dialogs |
 | `docs` | The website, made with [Bloody](https://bloodydocs.com/) |
 
 ## Status

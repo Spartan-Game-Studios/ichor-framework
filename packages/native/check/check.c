@@ -1,4 +1,4 @@
-// Sends requests to server.py through one system's file of ../host, and reads an asset.
+// Sends requests to server.py through one system's file of ../host, reads an asset, and uses files.
 // Run it in this folder. Give it an https address to also try a real certificate.
 #define _DEFAULT_SOURCE // for usleep, which glibc hides from strict C23
 #include <stdbool.h>
@@ -20,6 +20,9 @@ bool ichor_net_next(uint64_t, uint64_t *, size_t);
 bool ichor_net_take(uint64_t, uint8_t *, size_t, uint8_t *, size_t, uint8_t *, size_t);
 uint64_t ichor_asset_path(const uint8_t *, size_t, uint8_t *, size_t);
 uint64_t ichor_asset_read(const uint8_t *, size_t, uint8_t *, size_t);
+void ichor_file_start(uint64_t, uint64_t, uint32_t, const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t);
+
+enum { READ = 1, WRITE, REMOVE, LIST, OPEN, SAVE };
 
 #define TEXT_OF(s) (const uint8_t *)(s), strlen(s)
 #define HERE "http://127.0.0.1:4431"
@@ -60,7 +63,92 @@ static void one(uint64_t owner, const char *method, const char *url, const char 
     free(e);
 }
 
+// One call, whose answer has this status, and this as its body, or part of its error when that is 0.
+static void file(uint64_t owner, uint32_t op, const char *name, const void *body, size_t len, uint64_t status, const void *want, size_t want_len) {
+    static uint64_t id;
+    id++;
+    static const char *const ops[] = {"", "read", "write", "remove", "list", "open", "save"};
+    char what[400];
+    snprintf(what, sizeof what, "%s %s", ops[op], name);
+    ichor_file_start(owner, id, op, TEXT_OF("com.ichorframework.check"), TEXT_OF(name), body, len);
+    uint64_t about[5];
+    for (int i = 0; !ichor_net_next(owner, about, 5); i++) {
+        // Files are done at once. Only a dialog may take its time.
+        if (op < OPEN || i > 2000) { result(false, what); return; }
+        pause_ms(5);
+    }
+    char *h = calloc(1, about[2] + 1), *b = calloc(1, about[3] + 1), *e = calloc(1, about[4] + 1);
+    bool ok = ichor_net_take(owner, (uint8_t *)h, about[2], (uint8_t *)b, about[3], (uint8_t *)e, about[4]) && about[0] == id && about[1] == status;
+    ok = ok && (status ? !about[4] && (op == LIST || (about[3] == want_len && !memcmp(b, want, want_len))) : strstr(e, want) != NULL);
+    if (ok && op == LIST) {
+        // In any order.
+        ok = about[3] == want_len;
+        char *copy = calloc(1, want_len + 1);
+        memcpy(copy, want, want_len);
+        for (char *one = strtok(copy, "\n"); one; one = strtok(NULL, "\n")) ok = ok && strstr(b, one);
+        free(copy);
+    }
+    if (ok && op == OPEN && status == 200) ok = !strcmp(h, "picked one.txt");
+    result(ok, what);
+    if (!ok) printf("    %llu, %llu bytes, name '%s'. %s\n%.200s\n", (unsigned long long)about[1], (unsigned long long)about[3], h, e, b);
+    free(h);
+    free(b);
+    free(e);
+}
+
+static void files(void) {
+    uint64_t app = ichor_net_open();
+#define F(op, name, body, status, want) file(app, op, name, body, strlen(body), status, want, strlen(want))
+    F(LIST, "", "", 200, "");
+    F(READ, "a.txt", "", 404, "");
+    F(WRITE, "a.txt", "first and long", 200, "");
+    F(READ, "a.txt", "", 200, "first and long");
+    F(WRITE, "a.txt", "second", 200, "");
+    F(READ, "a.txt", "", 200, "second");
+    F(WRITE, "notes/deep/Zo\xc3\xab 1.txt", "x", 200, "");
+    F(READ, "notes/deep/Zo\xc3\xab 1.txt", "", 200, "x");
+    file(app, WRITE, "bytes", "\0\n\xff\r\n\x1a", 6, 200, "", 0);
+    file(app, READ, "bytes", "", 0, 200, "\0\n\xff\r\n\x1a", 6);
+    F(WRITE, "empty", "", 200, "");
+    F(READ, "empty", "", 200, "");
+    F(LIST, "", "", 200, "a.txt\nnotes/\nbytes\nempty\n");
+    F(LIST, "notes/deep", "", 200, "Zo\xc3\xab 1.txt\n");
+    F(LIST, "none", "", 200, "");
+    F(READ, "notes", "", 0, "folder");
+    F(WRITE, "notes", "x", 0, "folder");
+    F(REMOVE, "notes", "", 0, "folder");
+    F(WRITE, "a.txt/b", "x", 0, "");
+    F(READ, "a.txt/b", "", 404, "");
+    F(REMOVE, "a.txt", "", 200, "");
+    F(REMOVE, "a.txt", "", 404, "");
+    F(REMOVE, "notes/deep/Zo\xc3\xab 1.txt", "", 200, "");
+    F(REMOVE, "bytes", "", 200, "");
+    F(REMOVE, "empty", "", 200, "");
+    size_t much = (64u << 20) + 1;
+    char *large = calloc(1, much);
+    file(app, WRITE, "large", large, much - 1, 200, "", 0);
+    file(app, READ, "large", "", 0, 200, large, much - 1);
+    file(app, WRITE, "large", large, much, 200, "", 0);
+    F(READ, "large", "", 0, "larger than 64");
+    F(REMOVE, "large", "", 200, "");
+    free(large);
+}
+
+// With portal.py in the place of the desktop.
+static void dialogs(void) {
+    uint64_t app = ichor_net_open();
+    F(OPEN, "txt\nmd", "", 200, "from the portal");
+    F(SAVE, "picked one.txt", "saved by Ichor", 200, "");
+    F(OPEN, "", "", 200, "saved by Ichor");
+    F(OPEN, "close", "", 204, "");
+    F(SAVE, "close", "x", 204, "");
+    F(OPEN, "fail", "", 0, "without an answer");
+}
+
 int main(int argc, char **argv) {
+    files();
+    if (argc > 1 && !strcmp(argv[1], "--files")) { printf("%d bad\n", bad); return bad != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--dialogs")) { dialogs(); printf("%d bad\n", bad); return bad != 0; }
     uint64_t app = ichor_net_open(), other = ichor_net_open();
     one(app, "GET", HERE "/echo?q=%20a#part", "X-A: 1: 2\nX-Name: Zoe\n", "", 200, "GET /echo?q=%20a\n", "part", "x-test: a: b\n");
     one(app, "GET", HERE "/echo", "X-A: 1: 2\n", "", 200, "X-A: 1: 2\n", NULL, NULL);

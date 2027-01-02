@@ -1,0 +1,81 @@
+namespace ichor.files.tests
+
+struct Nothing {}
+impl ichor.Commands for Nothing {
+    fn run(mut _s: Nothing, command: str, _payload: str) -> Result<str, ichor.Error> { ichor.unknown(command) }
+}
+
+fn app(permissions: str) -> ichor.App<Nothing> fails { ichor.Error } {
+    let json = "{\"productName\":\"T\",\"identifier\":\"com.example.t\",\"app\":{\"windows\":[{\"label\":\"main\"},{\"label\":\"other\"}],\"capabilities\":[{\"identifier\":\"files\",\"windows\":[\"main\"],\"permissions\":[$permissions]}]}}"
+    ichor.App.new(ichor.Config.parse(json)?, Nothing {}, "macos")
+}
+
+test "a name stays in the folder and works on every system" {
+    for name in ["a", "a.txt", "notes/today.txt", "a b.c", "Zoë.txt", "a..b", "console", "com", "com10"] { assert ichor.good_file_name(name) }
+    for name in [
+        "", "/a", "a/", "a//b", "..", "../a", "a/../b", "./a", ".hidden", "a/.hidden", "a.", "a ", " a", "C:a", "C:\\a", "a\\b", "a\nb", "a*", "a?", "a|b", "a\"b", "<a>",
+        "nul", "NUL", "con.txt", "a/aux", "com1", "LPT9.txt", "nul .txt",
+    ] { assert !ichor.good_file_name(name) }
+    assert !ichor.good_file_name("a".repeat(201))
+}
+
+test "calls wait for the host with their numbers" {
+    let a = app("\"fs:default\",\"dialog:default\"")?
+    assert a.write_file("main", "notes/a.txt", [1, 2])? == 1
+    assert a.read_file("main", "notes/a.txt")? == 2
+    assert a.list_files("main", "")? == 3
+    assert a.remove_file("main", "notes/a.txt")? == 4
+    assert a.open_dialog("main", ["txt", "md"])? == 5
+    assert a.save_dialog("main", "a.txt", [3])? == 6
+    let sent = a.take_outbox().files
+    assert sent.len() == 6
+    assert sent[0] == ichor.FileRequest { id: 1, app: "com.example.t", call: ichor.FileCall.Write { name: "notes/a.txt", bytes: [1, 2] } }
+    assert sent[4].call.parts() == (5, "txt\nmd", [])
+    assert a.take_outbox().files.is_empty()
+}
+
+test "nothing is allowed by default, and a deny wins" {
+    let a = app("")?
+    let r = try a.read_file("main", "a")
+    assert r == .Err(ichor.Error.Denied { window: "main", permission: "fs:allow-read" })
+    let b = app("\"fs:allow-read\",\"dialog:allow-open\"")?
+    assert b.read_file("main", "a")? == 1
+    let w = try b.write_file("main", "a", [])
+    assert w == .Err(ichor.Error.Denied { window: "main", permission: "fs:allow-write" })
+    let s = try b.save_dialog("main", "a", [])
+    assert s == .Err(ichor.Error.Denied { window: "main", permission: "dialog:allow-save" })
+    let o = try b.read_file("other", "a")
+    assert o == .Err(ichor.Error.Denied { window: "other", permission: "fs:allow-read" })
+    let d = app("\"fs:default\",\"fs:deny-remove\"")?
+    let x = try d.remove_file("main", "a")
+    assert x == .Err(ichor.Error.Denied { window: "main", permission: "fs:allow-remove" })
+    assert d.take_outbox().files.is_empty()
+}
+
+test "a bad name or extension never reaches the host" {
+    let a = app("\"fs:default\",\"dialog:default\"")?
+    for name in ["../a", "", "/etc/passwd"] {
+        assert (try a.read_file("main", name)) is .Err(_)
+        assert (try a.write_file("main", name, [])) is .Err(_)
+        assert (try a.remove_file("main", name)) is .Err(_)
+        assert (try a.save_dialog("main", name, [])) is .Err(_)
+    }
+    assert (try a.list_files("main", "..")) is .Err(_)
+    assert (try a.save_dialog("main", "a/b", [])) is .Err(_)
+    assert (try a.open_dialog("main", [".txt"])) is .Err(_)
+    assert (try a.open_dialog("main", ["t;xt"])) is .Err(_)
+    assert a.take_outbox().files.is_empty()
+}
+
+test "the host's answers say what happened" {
+    let read = ichor.FileAnswer.of(1, 1, 200, "a", [104, 105], "")
+    assert read.ok()
+    assert read.text() == .Some("hi")
+    let missing = ichor.FileAnswer.of(2, 1, 404, "a", [], "")
+    assert missing.missing && !missing.ok()
+    let closed = ichor.FileAnswer.of(3, 5, 204, "", [], "")
+    assert closed.cancelled && closed.error.is_empty() && !closed.ok()
+    assert ichor.FileAnswer.of(4, 2, 0, "a", [], "the disk is full").error == "the disk is full"
+    assert !ichor.FileAnswer.of(4, 2, 0, "a", [], "").ok()
+    assert ichor.FileAnswer.of(5, 4, 200, "", [98, 47, 10, 97, 46, 116, 120, 116, 10], "").names == ["a.txt", "b/"]
+}
