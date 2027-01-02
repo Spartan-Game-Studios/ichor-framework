@@ -1,7 +1,7 @@
 /// `ichor`: the counterpart of `tauri-cli` and `tauri-bundler`.
 namespace ichor.cli
 
-const VERSION: str = "0.4.0"
+const VERSION: str = "0.4.1"
 
 const HELP: str = "ichor makes, runs and bundles Blood apps.
 

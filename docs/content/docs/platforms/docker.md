@@ -11,10 +11,10 @@ Android and the web, on your computer or in CI. iOS apps need a Mac.
 It is on Docker Hub as [`archdruid/ichor-builder`](https://hub.docker.com/r/archdruid/ichor-builder).
 
 ```sh
-docker pull --platform linux/amd64 archdruid/ichor-builder:0.4.0
+docker pull --platform linux/amd64 archdruid/ichor-builder:0.4.1
 ```
 
-Each tag is the version of Ichor in it, so use the one that your app has in `package.blood`. The first is `0.3.0`, and `latest` is the newest.
+Each tag is the version of Ichor in it, so use the one that your app has in `package.blood`. The first is `0.3.0`, there is none for 0.4.0, and `latest` is the newest.
 
 To build the image yourself, from a copy of Ichor:
 
@@ -31,7 +31,7 @@ Run it in the folder that has `ichor.json`. The app ends up in `target/ichor`, a
 ```sh
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
   -v "$PWD:/app" -v ichor-sdks:/sdks -v ichor-cache:/home/ichor/.cache \
-  archdruid/ichor-builder:0.4.0 ichor build linux
+  archdruid/ichor-builder:0.4.1 ichor build linux
 ```
 
 | Mount | What it is for |
@@ -54,7 +54,7 @@ Read the terms of each first. `--accept-license` says that you accept them.
 
 ```sh
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
-  -v ichor-sdks:/sdks archdruid/ichor-builder:0.4.0 ichor-sdk windows --accept-license
+  -v ichor-sdks:/sdks archdruid/ichor-builder:0.4.1 ichor-sdk windows --accept-license
 ```
 
 > [!WARNING]
