@@ -40,11 +40,11 @@ full: true
 </section>
 <section class="ic-band ic-deep">
 <h2 id="screens">One codebase, drawn natively</h2>
-<p>These are the same example app. There is no webview: the window is Blood too, with SerumUI components in Ichor’s gold and blood.</p>
+<p>These are the same example app. There is no webview: the window is Blood too, with SerumUI components in SerumUI’s own theme.</p>
 <div class="ic-shots">
-<figure><img src="/img/macos.png" alt="The Ichor example in a macOS window" width="739" height="900" loading="lazy"><figcaption>macOS</figcaption></figure>
-<figure><img src="/img/ios.png" alt="The Ichor example on an iPhone, greeting Hermes" width="450" height="620" loading="lazy"><figcaption>iOS Simulator</figcaption></figure>
-<figure><img src="/img/android.png" alt="The Ichor example on Android, greeting Hermes" width="450" height="620" loading="lazy"><figcaption>Android emulator</figcaption></figure>
+<figure><img src="/img/macos.png" alt="The Ichor example on macOS" width="739" height="900" loading="lazy"><figcaption>macOS</figcaption></figure>
+<figure><img src="/img/ios.png" alt="The Ichor example on an iPhone, greeting Hermes" width="450" height="694" loading="lazy"><figcaption>iOS Simulator</figcaption></figure>
+<figure><img src="/img/android.png" alt="The Ichor example on Android, greeting Hermes" width="450" height="694" loading="lazy"><figcaption>Android emulator</figcaption></figure>
 </div>
 <p>It also builds and starts on Linux and Windows. <a href="/docs/status/">See what has been tested</a></p>
 </section>

@@ -18,7 +18,7 @@ In Greek myth, ichor is the golden fluid in the veins of the gods.
 | Package | What it does | In Tauri |
 |---|---|---|
 | `ichor` | Settings, commands, capabilities, events | `tauri` |
-| `ichor.ui` | The palette, the gold button, window insets | (none) |
+| `ichor.ui` | The theme, window insets, images | (none) |
 | `ichor.ios`, `ichor.android` | Run the app inside a phone's host | `tauri` and `wry` on mobile |
 | `ichor.native` | Opens the window on a desktop. Requests, fonts and images outside a browser | `tao`, `tauri-plugin-http` |
 | `ichor.web` | Measures text for the app in a page | |

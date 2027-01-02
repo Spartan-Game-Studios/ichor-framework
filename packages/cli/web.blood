@@ -165,9 +165,9 @@ pub fn index_html(c: ichor.Config) -> str {
 <title>$title</title>
 <link rel=\"icon\" href=\"data:,\">
 <style>
-  html, body { margin: 0; height: 100%; background: #100a09 }
+  html, body { margin: 0; height: 100%; background: #080b0f }
   #surface { height: 100%; overflow: hidden; user-select: none; touch-action: pan-y }
-  #error { position: fixed; inset: auto 0 0; margin: 0; padding: 12px; background: #100a09; color: #ff9a93; font: 14px system-ui }
+  #error { position: fixed; inset: auto 0 0; margin: 0; padding: 12px; background: #080b0f; color: #fb9890; font: 14px system-ui }
 </style>
 <div id=\"surface\" role=\"group\" aria-label=\"$title\" data-height=\"auto\" data-capture-scroll=\"true\">
   <canvas id=\"back\"></canvas><canvas id=\"labels\"></canvas><div id=\"access\"></div>

@@ -27,7 +27,7 @@ cd examples/hello
 | Folder | What it is |
 |---|---|
 | `packages/core` | `ichor`: settings, commands, capabilities, events |
-| `packages/ui` | `ichor.ui`: the gold and blood palette for SerumUI |
+| `packages/ui` | `ichor.ui`: SerumUI's theme for apps, window insets, images |
 | `packages/ios`, `packages/android` | Run an app inside a phone's host |
 | `packages/native` | `ichor.native`: the desktop window, and requests, files, dialogs, fonts and images outside a browser |
 | `packages/web` | Measures text for an app in a page |

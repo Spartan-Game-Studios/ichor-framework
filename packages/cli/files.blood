@@ -221,7 +221,7 @@ pub const IOS_MAIN: str = r#"// Made by `ichor build`. Do not edit.
     (void)application; (void)options;
     NSURL *dir = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     BloodViewController *root = [[BloodViewController alloc] initWithSnapshotURL:[dir URLByAppendingPathComponent:@"state"]];
-    root.view.backgroundColor = [UIColor colorWithRed:16/255.0 green:10/255.0 blue:9/255.0 alpha:1];
+    root.view.backgroundColor = [UIColor colorWithRed:8/255.0 green:11/255.0 blue:15/255.0 alpha:1];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.window.rootViewController = root;

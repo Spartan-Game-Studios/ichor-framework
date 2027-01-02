@@ -102,11 +102,11 @@ impl ui.App<Msg> for Model {
     fn draw(m: Model, mut v: ui.View<Msg>) {
         let p = ichor.ui.palette(.Dark)
         let root = v.style(ui.Style { bg: .Some(p.bg), pad: ichor.ui.window_pad(m.app.platform, 20.0) })
-        let title = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD), color: .Some(p.link) })
+        let title = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD), color: .Some(p.text) })
         let text = v.style(ui.Style { color: .Some(p.text) })
         v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
             v.text("title", m.app.config.product_name, title)
-            ichor.ui.gold_button(mut v, "greet", "Greet", .Greet)
+            serumui.components.button(mut v, "greet", "Greet", serumui.components.ButtonSpec { kind: .Primary }, p, .Greet)
             v.text("answer", m.answer, text)
         }
     }

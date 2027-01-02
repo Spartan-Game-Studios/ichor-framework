@@ -31,7 +31,7 @@ blood pkg lock
 ichor dev
 ```
 
-A window opens with one gold button.
+A window opens with one red button.
 
 ### Bundle it
 

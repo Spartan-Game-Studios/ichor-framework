@@ -9,9 +9,9 @@ fn contrast(a: ui.Color, b: ui.Color) -> f64 {
     if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
 }
 
-test "text can be read on every ground, in both themes" {
+test "text can be read on every ground of gold and blood, in both themes" {
     for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
-        let p = ichor.ui.palette(theme)
+        let p = ichor.ui.gold_palette(theme)
         for ground in [p.bg, p.sunken, p.surface, p.raised, p.selected] {
             for ink in [p.text, p.muted] { assert contrast(ink, ground) >= 4.5 }
         }
@@ -21,11 +21,22 @@ test "text can be read on every ground, in both themes" {
     }
 }
 
-test "buttons can be read" {
+test "the default is SerumUI's own theme" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        let ours = ichor.ui.palette(theme)
+        let theirs = serumui.palette(theme, .CrimsonNocturne)
+        for pair in [(ours.bg, theirs.bg), (ours.surface, theirs.surface), (ours.text, theirs.text), (ours.accent, theirs.accent)] { assert pair.0 == pair.1 }
+        for ground in [ours.bg, ours.surface] {
+            for ink in [ours.text, ours.muted] { assert contrast(ink, ground) >= 4.5 }
+        }
+    }
+}
+
+test "the buttons of gold and blood can be read" {
     let white = ui.Color.from_rgb(0xffffff, 1.0)
     let ink = ui.Color.from_rgb(ichor.ui.CLOT, 1.0)
     for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
-        assert contrast(white, ichor.ui.palette(theme).accent) >= 4.5
+        assert contrast(white, ichor.ui.gold_palette(theme).accent) >= 4.5
     }
     for gold in [ichor.ui.GOLD_300, ichor.ui.GOLD_500] { assert contrast(ink, ui.Color.from_rgb(gold, 1.0)) >= 7.0 }
 }

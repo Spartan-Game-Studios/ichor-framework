@@ -1,4 +1,4 @@
-/// `ichor.ui`: SerumUI in Ichor's colors, gold and blood.
+/// `ichor.ui`: SerumUI's theme, and gold and blood for who wants them.
 Package {
     name: "ichor.ui"
     version: "0.3.0"
