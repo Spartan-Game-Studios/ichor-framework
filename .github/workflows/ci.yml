@@ -87,7 +87,7 @@ jobs:
       - name: Get what Blood's ui package needs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
+          sudo apt-get install -yqq --no-install-recommends nsis clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb imagemagick fonts-dejavu-core
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
           curl -fsSLo "$RUNNER_TEMP/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-x86_64-release.zip"
@@ -142,11 +142,13 @@ jobs:
           echo "$XWIN_SHA256  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c
           tar -xzf "$RUNNER_TEMP/xwin.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
           "$RUNNER_TEMP/xwin" --accept-license --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$ICHOR_WINDOWS_SDK"
-          ../../target/ichor-cli build windows
+          ../../target/ichor-cli build windows --installer
       - uses: actions/upload-artifact@v4
         with:
           name: windows-from-linux
-          path: examples/hello/target/ichor/windows
+          path: |
+            examples/hello/target/ichor/windows
+            examples/hello/target/ichor/windows-installer
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -208,12 +210,18 @@ jobs:
     needs: linux
     runs-on: windows-2025
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
       - uses: actions/download-artifact@v4
         with:
           name: windows-from-linux
       - name: Start the app that Linux built
         run: |
-          $app = Start-Process ".\Ichor Hello.exe" -PassThru
+          $app = Start-Process ".\windows\Ichor Hello.exe" -PassThru
           Start-Sleep 8
           if ($app.HasExited) { throw "the app stopped with $($app.ExitCode)" }
           Stop-Process $app
+      - name: Install it and take it away
+        timeout-minutes: 5
+        run: ./source/packages/cli/install.ps1 (Get-Item "windows-installer\*Setup.exe").FullName

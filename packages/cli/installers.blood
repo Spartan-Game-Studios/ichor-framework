@@ -1,0 +1,103 @@
+/// The installers that `ichor build --installer` makes of a finished app.
+namespace ichor.cli
+
+const NSIS: str = r#"; Made by `ichor build`. Do not edit.
+Unicode true
+!include MUI2.nsh
+!include LogicLib.nsh
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\@ID@"
+Name "@SHOWN@" "@DOUBLED@"
+OutFile "@OUT@"
+; For the person who starts it only, which needs no administrator.
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Programs\@ID@"
+SetCompressor /SOLID lzma
+VIProductVersion "@VERSION@.0"
+VIAddVersionKey "ProductName" "@NAME@"
+VIAddVersionKey "FileDescription" "@NAME@ Setup"
+VIAddVersionKey "FileVersion" "@VERSION@"
+VIAddVersionKey "ProductVersion" "@VERSION@"
+VIAddVersionKey "LegalCopyright" "@COPYRIGHT@"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\@NAME@.exe"
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Section
+  ; The files of an older version, which may have had others.
+  ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+    ClearErrors
+    ExecWait '"$INSTDIR\uninstall.exe" /S _?=$INSTDIR' $0
+    ${If} ${Errors}
+    ${OrIf} $0 <> 0
+      MessageBox MB_OK|MB_ICONSTOP "Close @SHOWN@ and start this again." /SD IDOK
+      Abort
+    ${EndIf}
+  ${EndIf}
+@FILES@  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\@NAME@.lnk" "$INSTDIR\@NAME@.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayName" "@NAME@"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "@VERSION@"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\@NAME@.exe"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+SectionEnd
+
+; Takes away what was installed and nothing else. What the app has written is elsewhere, and stays.
+Section "Uninstall"
+  ClearErrors
+  Delete "$INSTDIR\@NAME@.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "Close @SHOWN@ first." /SD IDOK
+    Abort
+  ${EndIf}
+@REMOVE@  Delete "$SMPROGRAMS\@NAME@.lnk"
+  Delete "$INSTDIR\uninstall.exe"
+  SetOutPath "$TEMP"
+  RMDir "$INSTDIR"
+  DeleteRegKey HKCU "${KEY}"
+SectionEnd
+"#
+
+/// Text inside the double quotes of NSIS.
+priv fn nsis(s: str) -> str { s.replace("$$", "$$$$").replace("\"", "$$\\\"").replace("\r", " ").replace("\n", " ") }
+
+/// The folders that a file is in, the innermost first.
+pub fn folders_of(file: str) -> Vec<str> {
+    let bytes = std.bytes.of_str(file)
+    let out: Vec<str> = []
+    for back in 1..bytes.len() {
+        let at = bytes.len() - back
+        if bytes[at] == 47 { out.push(file[0..at].clone()) }
+    }
+    out
+}
+
+/// The NSIS script of an app in the folder `app`, whose files beside the program are `files`.
+/// NSIS takes backslashes on every system.
+pub fn nsis_script(c: ichor.Config, files: [str], app: str, out: str) -> str {
+    let install = ""
+    let remove = ""
+    let folders: Vec<str> = []
+    let all: Vec<str> = ["${c.product_name}.exe"]
+    for f in files { if !is_one_of(f, all) { all.push(f.clone()) } }
+    for f in all {
+        let dir = folders_of(f).get(0) ?? ""
+        let to = if dir.is_empty() { "" } else { "\\${nsis(dir.replace("/", "\\"))}" }
+        install.push("  SetOutPath \"$$INSTDIR$to\"\n  File \"${nsis("$app/$f".replace("/", "\\"))}\"\n")
+        remove.push("  Delete \"$$INSTDIR\\${nsis(f.replace("/", "\\"))}\"\n")
+        for d in folders_of(f) { if !is_one_of(d, folders) { folders.push(d.clone()) } }
+    }
+    // A folder goes after those in it, whose names are longer.
+    folders.sort_by({ a, b => b.len().cmp(a.len()) })
+    for d in folders { remove.push("  RMDir \"$$INSTDIR\\${nsis(d.replace("/", "\\"))}\"\n") }
+    let name = nsis(c.product_name)
+    NSIS.replace("@FILES@", install).replace("@REMOVE@", remove).replace("@OUT@", nsis(out.replace("/", "\\"))).replace("@VERSION@", c.version)
+        .replace("@ID@", c.identifier).replace("@COPYRIGHT@", nsis(c.bundle.copyright)).replace("@DOUBLED@", name.replace("&", "&&")).replace("@SHOWN@", name).replace("@NAME@", name)
+}

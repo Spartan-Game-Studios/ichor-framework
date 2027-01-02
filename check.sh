@@ -109,6 +109,7 @@ windows() {
     cd examples/hello
     "$cli" build windows
     test -s "target/ichor/windows/Ichor Hello.exe"
+    if has makensis; then "$cli" build windows --installer; else echo "no installer, because NSIS is not here"; fi
 }
 
 ios() { cd examples/hello && "$cli" build ios-sim; }

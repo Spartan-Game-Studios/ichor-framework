@@ -88,3 +88,13 @@ test "the clang for macOS runs the real one, whatever its path" {
     assert sh.starts_with("#!/bin/sh\n")
     assert sh.contains("exec '/a b/it'\\''s' -fuse-ld=lld \"$$@\" '/t/version.o'")
 }
+
+test "an installer removes what it installed, the inner folders first" {
+    let c = config("Tom & $$Jerry")?
+    let s = ichor.cli.nsis_script(c, ["assets/a.png", "assets/fonts/b.ttf", "assets/a.png"], "out/app", "out/setup.exe")
+    assert s.contains("Name \"Tom & $$$$Jerry\" \"Tom && $$$$Jerry\"")
+    assert s.split("File \"out\\app\\assets\\a.png\"").len() == 2
+    assert s.contains("Delete \"$$INSTDIR\\assets\\fonts\\b.ttf\"")
+    assert s.contains("RMDir \"$$INSTDIR\\assets\\fonts\"\n  RMDir \"$$INSTDIR\\assets\"\n")
+    assert !s.contains("RMDir /r") && !s.contains("@")
+}

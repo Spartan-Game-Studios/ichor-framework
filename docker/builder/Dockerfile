@@ -8,7 +8,7 @@
 FROM ubuntu:24.04 AS tools
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq \
- && apt-get install -yqq --no-install-recommends ca-certificates curl git unzip zip xz-utils python3 openjdk-17-jre-headless \
+ && apt-get install -yqq --no-install-recommends ca-certificates curl git nsis unzip zip xz-utils python3 openjdk-17-jre-headless \
       clang-19 lld-19 llvm-19 libclang-rt-19-dev pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
       libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*

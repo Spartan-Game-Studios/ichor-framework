@@ -13,6 +13,7 @@ const HELP: str = "ichor makes, runs and bundles Blood apps.
 
 Targets: macos, linux, windows, ios-sim, ios, android, web. Some need a certain system.
 Without one, it is the system this runs on. --release builds with optimizations.
+--installer also makes an installer, for windows so far; it needs NSIS.
 
 Run it in the folder that has ichor.json.
 "
@@ -29,14 +30,16 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.St
 
 fn start(args: [str]) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
     let release = is_one_of("--release", args)
+    let installer = is_one_of("--installer", args)
     let words: Vec<str> = []
     for a in args {
-        if a == "--release" { continue }
+        if a == "--release" || a == "--installer" { continue }
         if a.starts_with("-") && a != "--help" && a != "--version" { stop("there is no option $a")? }
         words.push(a.clone())
     }
     let verb = words.get(0) ?? "--help"
     if words.len() > 2 { stop("too many words after $verb")? }
+    if installer && verb != "build" { stop("--installer is for ichor build")? }
     match verb {
         "--help" | "help" => say(HELP)
         "--version" => say("ichor $VERSION\n")
@@ -48,7 +51,7 @@ fn start(args: [str]) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
             let how: Vec<str> = if release { ["run", "--release", c.build.entry.clone()] } else { ["run", c.build.entry.clone()] }
             show("blood", how)?
         }
-        "build" => build(words.get(1) ?? ichor.desktop_platform(), release)?
+        "build" => build(words.get(1) ?? ichor.desktop_platform(), release, installer)?
         _ => stop("there is no command $verb; ichor help lists them")?
     }
 }
@@ -164,7 +167,8 @@ fn info() needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fail
     }
 }
 
-fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
+fn build(target: str, release: bool, installer: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { Stop } {
+    if installer && target != "windows" { stop("there is no installer for $target yet")? }
     let c = sync()?
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { if !exists(a.file) { stop("there is no ${a.file}, which ichor.json names")? } }
@@ -187,6 +191,7 @@ fn build(target: str, release: bool) needs { std.sys.Fs, std.sys.Process, std.sy
     }
     clear_hosts()?
     say("made $made\n")
+    if installer { say("made ${windows_installer(c, out)?}\n") }
 }
 
 /// Takes the made host packages away again. While one is there it depends on the app, and Blood
@@ -262,6 +267,21 @@ fn assets(c: ichor.Config, to: str) needs { std.sys.Fs } fails { Stop } {
     for list in [c.assets.fonts.clone(), c.assets.images.clone()] {
         for a in list { copy(a.file, "$to/${a.file}")? }
     }
+}
+
+/// Runs NSIS on the app in the folder `app`.
+fn windows_installer(c: ichor.Config, app: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Stop } {
+    let files: Vec<str> = []
+    for list in [c.assets.fonts.clone(), c.assets.images.clone()] { for a in list { files.push(a.file.clone()) } }
+    let dir = "target/ichor/windows-installer"
+    fresh(dir)?
+    let out = "$dir/${c.product_name} ${c.version} Setup.exe"
+    write("$dir/installer.nsi", nsis_script(c, files, app, out))?
+    let program = "makensis"
+    for path in ["C:/Program Files (x86)/NSIS/makensis.exe", "C:/Program Files/NSIS/makensis.exe"] { if std.os.target() is .Windows && exists(path) { program = path.clone() } }
+    // It stops with an error on macOS when the language is not set.
+    let _ = run_with(program, ["-NOCD", "-V2", "-WX", "-INPUTCHARSET", "UTF8", "$dir/installer.nsi"], .Some(with_env("LC_ALL", "C.UTF-8")))?
+    out
 }
 
 /// Where Blood keeps a package that the app is locked to.

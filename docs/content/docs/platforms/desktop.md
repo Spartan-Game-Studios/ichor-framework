@@ -50,6 +50,25 @@ ichor build macos
 
 The app is for Apple silicon and signed without an identity. This proves that it builds, so still start it on a Mac.
 
+## A Windows installer
+
+```sh
+ichor build windows --release --installer
+```
+
+This makes `target/ichor/windows-installer/Name 0.1.0 Setup.exe` with [NSIS](https://nsis.sourceforge.io), on any desktop system. Get it with
+`brew install makensis`, `apt install nsis` or its own installer on Windows.
+
+It installs the app for the person who starts it, without an administrator, adds it to the Start menu and to Windows' list of apps,
+and replaces an older version. Uninstalling takes away what was installed. [Files that the app has written](../concepts/files.md) stay.
+`Setup.exe /S` asks nothing.
+
+The app's icon comes from its `package.blood`:
+
+```blood
+    windows: Windows { icon: "icon.ico" }
+```
+
 ## Before you ship a Windows app
 
 The app needs only what Windows comes with. The part of Microsoft's Visual C++ runtime that is not in Windows is inside the app.

@@ -37,7 +37,7 @@ jobs:
         run: |
           curl --retry 5 --retry-all-errors -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
+          sudo apt-get install -yqq --no-install-recommends nsis clang-19 libclang-rt-19-dev lld-19 pkg-config libwayland-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libcurl4t64 mesa-vulkan-drivers xvfb xauth fonts-dejavu-core zip unzip \
             openjdk-17-jre-headless /tmp/chrome.deb
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
